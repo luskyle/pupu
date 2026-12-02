@@ -64,8 +64,6 @@
     "@electron/packager": "^20.3.0",
     "esbuild": "^0.25.0",
     "@biomejs/biome": "^1.9.4",
-    "@commitlint/cli": "^19.5.0",
-    "@commitlint/config-conventional": "^19.5.0",
     "@types/chrome": "0.0.251",
     "@types/node": "20.9.0",
     "@types/react": "18.2.37",

@@ -75,12 +75,6 @@ importers:
       '@biomejs/biome':
         specifier: ^1.9.4
         version: 1.9.4
-      '@commitlint/cli':
-        specifier: ^19.5.0
-        version: 19.5.0(@types/node@20.9.0)(typescript@5.2.2)
-      '@commitlint/config-conventional':
-        specifier: ^19.5.0
-        version: 19.5.0
       '@electron/packager':
         specifier: ^20.3.0
         version: 20.3.0(supports-color@7.2.0)
