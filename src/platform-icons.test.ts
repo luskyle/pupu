@@ -54,8 +54,9 @@ describe("平台图标资源", () => {
   });
 
   it("扫描到的引用数量合理（防止扫描逻辑失效后静默通过）", () => {
-    // 当前约 122 处引用（含同一图标被多处引用）与 76 个图标文件
-    expect(referencedIcons().length).toBeGreaterThan(60);
-    expect(existingIcons().length).toBeGreaterThan(60);
+    const referenced = referencedIcons();
+    expect(referenced.length).toBeGreaterThan(50);
+    expect(existingIcons().length).toBeGreaterThan(50);
+    expect(referenced).toEqual(expect.arrayContaining(["douyin.ico", "tiktok.png", "weibo.ico"]));
   });
 });

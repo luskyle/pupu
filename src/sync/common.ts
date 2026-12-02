@@ -84,7 +84,7 @@ const CN_PLATFORM_RANK: Record<string, number> = Object.fromEntries(
  */
 const TYPE_PRIORITY_PLATFORMS: Record<string, string[]> = {
   DYNAMIC: ["weibo", "rednote", "zhihu", "x", "facebook"],
-  VIDEO: ["douyin", "kuaishou", "weixinchannel", "bilibili", "weibo", "rednote", "youtube"],
+  VIDEO: ["douyin", "kuaishou", "weixinchannel", "bilibili", "weibo", "rednote", "zhihu", "tiktok", "youtube"],
   ARTICLE: ["weixin", "zhihu", "csdn", "51cto"],
 };
 

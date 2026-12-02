@@ -80,6 +80,45 @@ describe("dynamic platforms", () => {
     expect(getRawPlatformInfo("ARTICLE_WEIXIN")).toBeTruthy();
   });
 
+  describe("video platforms", () => {
+    it("only exposes the nine retained video platforms without removing article platforms", async () => {
+      mockBrowser();
+      const { getPlatformInfos, getRawPlatformInfo } = await import("./common");
+      const platforms = await getPlatformInfos("VIDEO");
+      expect(platforms.map((platform) => platform.name).sort()).toEqual(
+        [
+          "VIDEO_DOUYIN",
+          "VIDEO_TIKTOK",
+          "VIDEO_KUAISHOU",
+          "VIDEO_BILIBILI",
+          "VIDEO_REDNOTE",
+          "VIDEO_ZHIHU",
+          "VIDEO_WEIBO",
+          "VIDEO_YOUTUBE",
+          "VIDEO_WEIXINCHANNEL",
+        ].sort(),
+      );
+      expect(getRawPlatformInfo("VIDEO_BAIJIAHAO")).toBeFalsy();
+      expect(getRawPlatformInfo("ARTICLE_BAIJIAHAO")).toBeTruthy();
+    });
+
+    it("rejects removed video platforms before opening any tabs", async () => {
+      const { create } = mockBrowser();
+      const { createTabsForPlatforms } = await import("./common");
+      await expect(
+        createTabsForPlatforms({
+          platforms: [
+            { name: "VIDEO_DOUYIN" },
+            { name: "VIDEO_BAIJIAHAO", extraConfig: { customInjectUrls: ["https://example.com/"] } },
+          ],
+          isAutoPublish: false,
+          data: { title: "", content: "", video: { name: "video.mp4", url: "blob:video", type: "video/mp4" } },
+        }),
+      ).rejects.toThrow("未找到平台适配器：VIDEO_BAIJIAHAO");
+      expect(create).not.toHaveBeenCalled();
+    });
+  });
+
   it("rejects removed platforms before opening any tabs, even with a custom URL", async () => {
     const { create } = mockBrowser();
     const { createTabsForPlatforms } = await import("./common");

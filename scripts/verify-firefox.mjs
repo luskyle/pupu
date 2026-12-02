@@ -17,6 +17,8 @@ const webExt = resolve(dirname(require.resolve("web-ext")), "bin/web-ext.js");
 const firefox = process.env.FIREFOX_BINARY || "/usr/bin/firefox-nightly";
 const report = { checks: [], consoleErrors: [], requests: [], cases: {} };
 let fixtureAuthenticated = false;
+let fixtureQrExpired = false;
+let fixtureBiliQrExpired = false;
 await mkdir(output, { recursive: true });
 const manifest = JSON.parse(await readFile(resolve(root, "build/firefox-mv3-prod/manifest.json"), "utf8"));
 assert.equal(manifest.browser_specific_settings?.gecko?.id, "pupu@luskyle.github.io");
@@ -97,7 +99,20 @@ const server = createServer(async (request, response) => {
         data: { qrid: "pupu-local-login-fixture", image: "https://v2.qr.weibo.cn/inf/gen?pupu-fixture=1" },
       }));
     } else if (url.pathname === "/qr-check") {
-      response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ retcode: 50114001 }));
+      response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
+        retcode: fixtureQrExpired ? 50114003 : 50114001,
+      }));
+    } else if (url.pathname === "/bili-auth") {
+      response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ data: { isLogin: false } }));
+    } else if (url.pathname === "/bili-qr") {
+      response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
+        code: 0,
+        data: { qrcode_key: "fixture-bili", url: "https://account.bilibili.com/h5/account-h5/auth/scan-web?qrcode_key=fixture-bili" },
+      }));
+    } else if (url.pathname === "/bili-qr-check") {
+      response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
+        code: 0, data: { code: fixtureBiliQrExpired ? 86038 : 86101 },
+      }));
     } else if (url.pathname === "/image.png") {
       response.writeHead(200, { "Content-Type": "image/png" }).end(image);
     } else if (url.pathname === "/upload" && state) {
@@ -252,6 +267,138 @@ try {
   check("local account entry and legacy refresh action are removed");
   check("real Firefox loaded the unmodified extension");
   check("home shows only the five retained dynamic platforms and no editor");
+  await evaluate(extensionContext, `
+    await chrome.storage.local.set({publishWorkflow:{type:"VIDEO",platformNames:["VIDEO_BAIJIAHAO"],
+      configured:true,revision:"old-video-selection"}});
+    return true;
+  `);
+  await evaluate(extensionContext, `document.querySelector('[role="tab"][aria-selected="true"]').focus(); return true;`);
+  await command("input.performActions", {
+    context: extensionContext,
+    actions: [{ type: "key", id: "keyboard", actions: [{ type: "keyDown", value: "\uE014" }, { type: "keyUp", value: "\uE014" }] }],
+  });
+  await until(() => evaluate(extensionContext, `return document.querySelectorAll('[data-workflow-step="platforms"] input[type="checkbox"]').length===9;`), "nine video platforms");
+  const videoPlatforms = await evaluate(extensionContext, `
+    return [...document.querySelectorAll('[data-workflow-step="platforms"] .grid span.text-sm.font-medium')]
+      .map(el=>el.textContent.trim()).sort();
+  `);
+  const expectedVideoPlatforms = await evaluate(extensionContext, `
+    return ["platformDouyin","platformTiktok","platformKuaishou","platformBilibili","platformRednote",
+      "platformZhihu","platformWeibo","platformYoutube","platformWeiXinVideo"]
+      .map(key=>chrome.i18n.getMessage(key)).sort();
+  `);
+  assert.deepEqual(videoPlatforms, expectedVideoPlatforms);
+  assert.equal(await evaluate(extensionContext, `return document.querySelectorAll('[data-workflow-step="platforms"] input:checked').length;`), 0);
+  const removedVideo = await evaluate(extensionContext, `
+    return await chrome.runtime.sendMessage({action:"PUPU_PUBLISH_WORKFLOW",operation:"select",
+      type:"VIDEO",names:["VIDEO_BAIJIAHAO"]});
+  `);
+  assert.equal(removedVideo.ok, false);
+  assert.ok(removedVideo.error.includes("不可用"));
+  check("video selection shows exactly nine platforms and rejects stale removed choices");
+  if (process.argv.includes("--check-live-bili")) {
+    await click(extensionContext, `
+      [...document.querySelectorAll('[data-workflow-step="platforms"] img')]
+        .find(img=>img.alt===chrome.i18n.getMessage("platformBilibili"))
+        .closest('div.flex.items-center.p-2').querySelector('input[type="checkbox"]')
+    `);
+    await click(extensionContext, `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('下一步：登录配置'))`);
+    report.liveBilibiliQr = await until(() => evaluate(extensionContext, `
+      const card=document.querySelector('[data-workflow-step="login"]');
+      if(!card)return null;
+      const image=!!card.querySelector('svg[aria-label="'+chrome.i18n.getMessage("platformBilibili")+'官方登录二维码"]');
+      const text=card.innerText;
+      if(image)return {imageLoaded:true,published:false};
+      const notice=card.querySelector('[data-qr-status]')?.innerText;
+      if(text.includes("二维码暂不可用")&&notice)return {imageLoaded:false,message:notice,published:false};
+      return null;
+    `), "live Bilibili QR result", 40_000);
+    if (report.liveBilibiliQr.imageLoaded) {
+      await delay(5000);
+      report.liveBilibiliQr.polling = await evaluate(extensionContext, `
+        const card=document.querySelector('[data-workflow-step="login"]');
+        return !!card?.querySelector('svg[aria-label="'+chrome.i18n.getMessage("platformBilibili")+'官方登录二维码"]')
+          && card.innerText.includes('扫码，并在手机上确认登录');
+      `);
+    }
+    console.log("LIVE_BILIBILI_QR", JSON.stringify(report.liveBilibiliQr));
+    await click(extensionContext, `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('返回选择平台'))`);
+    await until(() => evaluate(extensionContext, `return !!document.querySelector('[data-workflow-step="platforms"]');`), "return from live Bilibili");
+    await click(extensionContext, `
+      [...document.querySelectorAll('[data-workflow-step="platforms"] img')]
+        .find(img=>img.alt===chrome.i18n.getMessage("platformBilibili"))
+        .closest('div.flex.items-center.p-2').querySelector('input[type="checkbox"]')
+    `);
+  }
+  await evaluate(extensionContext, `
+    chrome.webRequest.onBeforeRequest.addListener(details=>{
+      if(details.tabId!==-1)return;
+      const url=new URL(details.url);
+      if(url.hostname==='api.bilibili.com'&&url.pathname==='/x/web-interface/nav')
+        return {redirectUrl:${JSON.stringify(`${fixtureURL}/bili-auth`)}};
+      if(url.hostname==='passport.bilibili.com'&&url.pathname==='/x/passport-login/web/qrcode/generate')
+        return {redirectUrl:${JSON.stringify(`${fixtureURL}/bili-qr`)}};
+      if(url.hostname==='passport.bilibili.com'&&url.pathname==='/x/passport-login/web/qrcode/poll')
+        return {redirectUrl:${JSON.stringify(`${fixtureURL}/bili-qr-check`)}};
+    },{urls:['https://api.bilibili.com/x/web-interface/nav','https://passport.bilibili.com/x/passport-login/web/qrcode/*']},['blocking']);
+    return true;
+  `);
+  await click(extensionContext, `
+    [...document.querySelectorAll('[data-workflow-step="platforms"] img')]
+      .find(img=>img.alt===chrome.i18n.getMessage("platformBilibili"))
+      .closest('div.flex.items-center.p-2').querySelector('input[type="checkbox"]')
+  `);
+  await click(extensionContext, `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('下一步：登录配置'))`);
+  await until(() => evaluate(extensionContext, `
+    return !!document.querySelector('svg[aria-label="'+chrome.i18n.getMessage("platformBilibili")+'官方登录二维码"]');
+  `), "Bilibili QR rendered from local fixture");
+  assert.equal(await evaluate(extensionContext, `
+    return [...document.querySelectorAll('button')].find(b=>b.textContent.includes('下一步：编辑发布')).disabled;
+  `), true);
+  fixtureBiliQrExpired = true;
+  await until(() => evaluate(extensionContext, `
+    return document.querySelector('[data-workflow-step="login"]')?.textContent.includes('二维码已过期');
+  `), "Bilibili QR expiry", 10_000);
+  assert.equal(await evaluate(extensionContext, `
+    return !!document.querySelector('svg[aria-label="'+chrome.i18n.getMessage("platformBilibili")+'官方登录二维码"]');
+  `), false);
+  fixtureBiliQrExpired = false;
+  await click(extensionContext, `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('刷新'+chrome.i18n.getMessage("platformBilibili")+'登录二维码'))`);
+  await until(() => evaluate(extensionContext, `
+    return !!document.querySelector('svg[aria-label="'+chrome.i18n.getMessage("platformBilibili")+'官方登录二维码"]');
+  `), "Bilibili QR refresh");
+  check("Bilibili fixture QR renders locally, expires and refreshes without unlocking editor");
+  await click(extensionContext, `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('返回选择平台'))`);
+  await until(() => evaluate(extensionContext, `return !!document.querySelector('[data-workflow-step="platforms"]');`), "return from Bilibili login");
+  await click(extensionContext, `
+    [...document.querySelectorAll('[data-workflow-step="platforms"] img')]
+      .find(img=>img.alt===chrome.i18n.getMessage("platformBilibili"))
+      .closest('div.flex.items-center.p-2').querySelector('input[type="checkbox"]')
+  `);
+  await click(extensionContext, `
+    [...document.querySelectorAll('[data-workflow-step="platforms"] img')]
+      .find(img=>img.alt===chrome.i18n.getMessage("platformYoutube"))
+      .closest('div.flex.items-center.p-2').querySelector('input[type="checkbox"]')
+  `);
+  await click(extensionContext, `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('下一步：登录配置'))`);
+  await until(() => evaluate(extensionContext, `
+    return document.querySelector('[data-workflow-step="login"]')?.textContent.includes('暂不支持验证');
+  `), "unsupported platform login status");
+  assert.equal(await evaluate(extensionContext, `
+    return [...document.querySelectorAll('button')].find(b=>b.textContent.includes('下一步：编辑发布')).disabled;
+  `), true);
+  assert.equal(await evaluate(extensionContext, `
+    return document.querySelector('[data-workflow-step="login"]')?.textContent.includes('暂时无法继续发布');
+  `), true);
+  check("unsupported platforms show an explicit status and cannot unlock editing");
+  await click(extensionContext, `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('返回选择平台'))`);
+  await until(() => evaluate(extensionContext, `return !!document.querySelector('[data-workflow-step="platforms"]');`), "return from unsupported login");
+  await evaluate(extensionContext, `document.querySelector('[role="tab"][aria-selected="true"]').focus(); return true;`);
+  await command("input.performActions", {
+    context: extensionContext,
+    actions: [{ type: "key", id: "keyboard", actions: [{ type: "keyDown", value: "\uE012" }, { type: "keyUp", value: "\uE012" }] }],
+  });
+  await until(() => evaluate(extensionContext, `return document.querySelectorAll('[data-workflow-step="platforms"] input[type="checkbox"]').length===5;`), "return to dynamic platforms");
   const homeScreenshot = await command("browsingContext.captureScreenshot", { context: extensionContext });
   await writeFile(resolve(output, "home-platforms.png"), Buffer.from(homeScreenshot.data, "base64"));
   const blockedEditor = await command("browsingContext.create", { type: "tab" });
@@ -270,7 +417,7 @@ try {
     await click(extensionContext, `document.querySelector('[data-workflow-step="platforms"] input[type="checkbox"]')`);
     await click(extensionContext, `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('下一步：登录配置'))`);
     report.liveLoginQr = await until(() => evaluate(extensionContext, `
-      const image=document.querySelector('img[alt="微博官方登录二维码"]');
+      const image=document.querySelector('img[alt="'+chrome.i18n.getMessage("platformWeibo")+'官方登录二维码"]');
       if(!image?.complete||!image.naturalWidth)return null;
       return {imageLoaded:true,width:image.naturalWidth,height:image.naturalHeight,
         editorVisible:!!document.querySelector('textarea'),
@@ -304,10 +451,43 @@ try {
   await until(() => evaluate(extensionContext, `return document.querySelector('[data-workflow-step="login"]')&&[...document.querySelectorAll('button')].some(b=>b.textContent.includes('下一步：编辑发布')&&b.disabled);`), "unauthenticated login gate");
   await until(() => evaluate(extensionContext, `return [...document.querySelectorAll('button')].some(b=>b.textContent.includes('重新检查登录状态')&&!b.disabled);`), "initial login verification finished");
   assert.equal(await evaluate(extensionContext, "return !!document.querySelector('textarea');"), false);
+  await until(() => evaluate(extensionContext, `
+    const qr=document.querySelector('img[alt="'+chrome.i18n.getMessage("platformWeibo")+'官方登录二维码"]');
+    return qr?.complete && qr.naturalWidth>0;
+  `), "local official-QR fixture image");
+  const loginScreenshot = await command("browsingContext.captureScreenshot", { context: extensionContext });
+  await writeFile(resolve(output, "login-qr-fixture.png"), Buffer.from(loginScreenshot.data, "base64"));
+  const originalWindow = await evaluate(extensionContext, `return await chrome.windows.getCurrent();`);
+  await evaluate(extensionContext, `await chrome.windows.update(${originalWindow.id}, {width:390,height:844}); return true;`);
+  await until(() => evaluate(extensionContext, `return window.innerWidth <= 500;`), "narrow viewport");
+  assert.equal(await evaluate(extensionContext, `return document.documentElement.scrollWidth <= window.innerWidth;`), true);
+  const narrowScreenshot = await command("browsingContext.captureScreenshot", { context: extensionContext });
+  await writeFile(resolve(output, "login-narrow-fixture.png"), Buffer.from(narrowScreenshot.data, "base64"));
+  await evaluate(extensionContext, `await chrome.windows.update(${originalWindow.id}, {width:${originalWindow.width},height:${originalWindow.height}}); return true;`);
+  await until(() => evaluate(extensionContext, `return window.innerWidth > 500;`), "desktop viewport");
+  fixtureQrExpired = true;
+  await until(() => evaluate(extensionContext, `
+    return document.querySelector('[data-workflow-step="login"]')?.textContent.includes('二维码已过期');
+  `), "expired QR status", 10_000);
+  assert.equal(await evaluate(extensionContext, `return !!document.querySelector('img[alt="'+chrome.i18n.getMessage("platformWeibo")+'官方登录二维码"]');`), false);
+  fixtureQrExpired = false;
+  await click(extensionContext, `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('刷新'+chrome.i18n.getMessage("platformWeibo")+'登录二维码'))`);
+  await until(() => evaluate(extensionContext, `return !!document.querySelector('img[alt="'+chrome.i18n.getMessage("platformWeibo")+'官方登录二维码"]');`), "refreshed QR image");
+  check("QR login is responsive and expired codes are hidden until refreshed");
   check("unauthenticated platform cannot reach the editor");
   fixtureAuthenticated = true;
   await click(extensionContext, `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('重新检查登录状态'))`);
   await until(() => evaluate(extensionContext, `return [...document.querySelectorAll('button')].some(b=>b.textContent.includes('下一步：编辑发布')&&!b.disabled);`), "verified login unlock");
+  assert.equal(await evaluate(extensionContext, `
+    return document.querySelector('[data-workflow-step="login"]')?.textContent.includes('已登录并通过实时校验');
+  `), true);
+  const connectedScreenshot = await command("browsingContext.captureScreenshot", { context: extensionContext });
+  await writeFile(resolve(output, "login-connected.png"), Buffer.from(connectedScreenshot.data, "base64"));
+  await click(extensionContext, `document.querySelector('button[aria-label="'+chrome.i18n.getMessage("themeSwitchToLight")+'"]')`);
+  await until(() => evaluate(extensionContext, `return !document.documentElement.classList.contains("dark");`), "light theme");
+  const lightScreenshot = await command("browsingContext.captureScreenshot", { context: extensionContext });
+  await writeFile(resolve(output, "login-connected-light.png"), Buffer.from(lightScreenshot.data, "base64"));
+  await click(extensionContext, `document.querySelector('button[aria-label="'+chrome.i18n.getMessage("themeSwitchToDark")+'"]')`);
   await click(extensionContext, `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('下一步：编辑发布'))`);
   await until(() => evaluate(extensionContext, "return !!document.querySelector('textarea');"), "dynamic editor");
   check("server-verified fixture login unlocks editor only after explicit next step");

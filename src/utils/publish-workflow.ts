@@ -10,7 +10,7 @@ export interface WorkflowResponse {
 
 export async function requestPublishWorkflow(
   operation: "read" | "select" | "configure" | "qr" | "poll" | "cancel-qr",
-  data?: { type?: WorkflowType; names?: string[]; flowId?: string },
+  data?: { type?: WorkflowType; names?: string[]; flowId?: string; accountKey?: string },
 ): Promise<WorkflowResponse> {
   const response = await chrome.runtime.sendMessage({ action: "PUPU_PUBLISH_WORKFLOW", operation, ...data });
   if (!response?.ok) throw new Error(response?.error || "扩展后台没有返回发布流程结果");

@@ -22,7 +22,8 @@ export interface PlatformLogin {
 }
 export interface LoginQr {
   flowId: string;
-  imageUrl: string;
+  imageUrl?: string;
+  qrUrl?: string;
   expiresAt: number;
 }
 
@@ -35,7 +36,7 @@ const LOGIN_URLS: Record<string, string> = {
   facebook: "https://www.facebook.com/login/",
   bilibili: "https://passport.bilibili.com/login",
 };
-const qrFlows = new Map<string, { qrid: string; expiresAt: number }>();
+const qrFlows = new Map<string, { accountKey: "weibo" | "bilibili"; qrid: string; expiresAt: number }>();
 
 function isWorkflowType(value: unknown): value is WorkflowType {
   return value === "DYNAMIC" || value === "VIDEO" || value === "ARTICLE";
@@ -44,6 +45,82 @@ function isWorkflowType(value: unknown): value is WorkflowType {
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("平台返回了无法识别的登录数据");
   return value as Record<string, unknown>;
+}
+
+function rednoteUser(html: string): Record<string, unknown> {
+  const assignment = /window\.__INITIAL_STATE__\s*=\s*\{/.exec(html);
+  if (!assignment) throw new Error("无法核验小红书当前会话，请完成官方登录后重试");
+  const start = assignment.index + assignment[0].length - 1;
+  const scriptEnd = html.indexOf("</script", start);
+  const source = html.slice(start, scriptEnd < 0 ? html.length : scriptEnd);
+  const stack: string[] = [];
+  let previous = "";
+  let userStart = -1;
+
+  for (let i = 0; i < source.length; i++) {
+    const char = source[i];
+    if (char === '"') {
+      const stringStart = i;
+      for (i++; i < source.length; i++) {
+        if (source[i] === "\\") i++;
+        else if (source[i] === '"') break;
+      }
+      if (i >= source.length) break;
+      const next = source.slice(i + 1).match(/^\s*:\s*/);
+      if (stack.length === 1 && (previous === "{" || previous === ",") && next) {
+        const key = JSON.parse(source.slice(stringStart, i + 1));
+        if (key === "user") {
+          userStart = i + 1 + next[0].length;
+          break;
+        }
+      }
+      previous = '"';
+    } else if (char === "{" || char === "[") {
+      stack.push(char);
+      previous = char;
+    } else if (char === "}" || char === "]") {
+      if (stack.pop() !== (char === "}" ? "{" : "[")) break;
+      if (!stack.length) break;
+      previous = char;
+    } else if (!/\s/.test(char)) {
+      previous = char;
+    }
+  }
+
+  if (userStart < 0 || source[userStart] !== "{") throw new Error("无法识别小红书登录数据");
+  const userStack: string[] = [];
+  let normalized = "";
+  previous = "";
+  for (let i = userStart; i < source.length; i++) {
+    const char = source[i];
+    if (char === '"') {
+      const stringStart = i;
+      for (i++; i < source.length; i++) {
+        if (source[i] === "\\") i++;
+        else if (source[i] === '"') break;
+      }
+      if (i >= source.length) break;
+      normalized += source.slice(stringStart, i + 1);
+      previous = '"';
+    } else if (
+      source.startsWith("undefined", i) &&
+      [":", "[", ","].includes(previous) &&
+      /^\s*[,}\]]/.test(source.slice(i + 9))
+    ) {
+      normalized += "null";
+      i += 8;
+      previous = "l";
+    } else {
+      normalized += char;
+      if (char === "{" || char === "[") userStack.push(char);
+      else if (char === "}" || char === "]") {
+        if (userStack.pop() !== (char === "}" ? "{" : "[")) break;
+        if (!userStack.length) return object(JSON.parse(normalized));
+      }
+      if (!/\s/.test(char)) previous = char;
+    }
+  }
+  throw new Error("无法识别小红书登录数据");
 }
 
 async function fetchPage(url: string): Promise<Response> {
@@ -104,7 +181,7 @@ export async function checkPlatformLogin(platform: PlatformInfo): Promise<Platfo
     accountKey: key,
     platformName: platform.platformName,
     loginUrl: LOGIN_URLS[key] || platform.homeUrl,
-    qrSupported: key === "weibo",
+    qrSupported: key === "weibo" || key === "bilibili",
     status: "unauthenticated",
   };
   try {
@@ -132,11 +209,15 @@ export async function checkPlatformLogin(platform: PlatformInfo): Promise<Platfo
       authenticated = /^[1-9]\d+$/.test(String(session.user_id || ""));
     } else if (key === "rednote") {
       const response = await fetchPage("https://www.xiaohongshu.com/explore");
-      const html = await response.text();
-      const state = /window\.__INITIAL_STATE__\s*=\s*(\{.+?\})(?:\s*;|\s*<\/script>)/s.exec(html);
-      if (!state) throw new Error("无法核验小红书当前会话，请完成官方登录后重试");
-      const user = object(object(JSON.parse(state[1].replace(/:undefined(?=[,}])/g, ":null"))).user);
-      authenticated = user.loggedIn === true && !!object(user.userInfo).user_id;
+      if (response.url && new URL(response.url).hostname !== "www.xiaohongshu.com")
+        throw new Error("小红书登录校验跳转到了其他站点，请检查网络后重试");
+      const user = rednoteUser(await response.text());
+      if (typeof user.loggedIn !== "boolean") throw new Error("无法识别小红书登录状态");
+      if (user.loggedIn) {
+        const id = object(user.userInfo).user_id;
+        if (typeof id !== "string" || !id.trim()) throw new Error("小红书登录数据缺少用户标识");
+        authenticated = true;
+      }
     } else {
       const handler = refreshAccountInfoMap[key];
       if (!handler) return { ...result, status: "unsupported", message: "尚未接入实时登录核验，暂不能进入编辑" };
@@ -205,8 +286,37 @@ export async function createWeiboLoginQr(): Promise<LoginQr> {
     throw new Error("微博返回了非预期的二维码来源");
   const flowId = crypto.randomUUID();
   const expiresAt = Date.now() + 120_000;
-  qrFlows.set(flowId, { qrid: data.qrid, expiresAt });
+  const current = await readPublishWorkflow();
+  if (current?.revision !== saved.revision) throw new Error("发布平台已变更，请重新获取二维码");
+  qrFlows.set(flowId, { accountKey: "weibo", qrid: data.qrid, expiresAt });
   return { flowId, imageUrl: image.href, expiresAt };
+}
+
+export async function createBilibiliLoginQr(): Promise<LoginQr> {
+  const saved = await readPublishWorkflow();
+  if (!saved || !(await workflowPlatforms(saved)).some((platform) => platform.accountKey === "bilibili"))
+    throw new Error("请先在首页选择哔哩哔哩");
+  for (const [id, flow] of qrFlows) if (flow.expiresAt <= Date.now()) qrFlows.delete(id);
+  const response = await fetchPage("https://passport.bilibili.com/x/passport-login/web/qrcode/generate");
+  const payload = object(await response.json());
+  if (payload.code !== 0) throw new Error("哔哩哔哩未提供有效登录二维码，请使用官方登录入口");
+  const data = object(payload.data);
+  if (typeof data.qrcode_key !== "string" || !data.qrcode_key || typeof data.url !== "string")
+    throw new Error("哔哩哔哩二维码数据不完整");
+  const url = new URL(data.url);
+  if (
+    url.protocol !== "https:" ||
+    url.hostname !== "account.bilibili.com" ||
+    url.pathname !== "/h5/account-h5/auth/scan-web" ||
+    url.searchParams.get("qrcode_key") !== data.qrcode_key
+  )
+    throw new Error("哔哩哔哩返回了非预期的二维码地址");
+  const current = await readPublishWorkflow();
+  if (current?.revision !== saved.revision) throw new Error("发布平台已变更，请重新获取二维码");
+  const flowId = crypto.randomUUID();
+  const expiresAt = Date.now() + 180_000;
+  qrFlows.set(flowId, { accountKey: "bilibili", qrid: data.qrcode_key, expiresAt });
+  return { flowId, qrUrl: url.href, expiresAt };
 }
 
 export async function pollWeiboLoginQr(
@@ -218,6 +328,7 @@ export async function pollWeiboLoginQr(
     if (typeof flowId === "string") qrFlows.delete(flowId);
     return { status: "expired" };
   }
+  if (flow.accountKey !== "weibo") throw new Error("二维码平台不匹配");
   const params = new URLSearchParams({
     entry: "miniblog",
     source: "miniblog",
@@ -229,6 +340,7 @@ export async function pollWeiboLoginQr(
   });
   const response = await fetchPage(`https://passport.weibo.com/sso/v2/qrcode/check?${params}`);
   const payload = object(await response.json());
+  if (qrFlows.get(flowId) !== flow) return { status: "expired" };
   if ([50114003, 50114004, 50114015].includes(Number(payload.retcode))) {
     qrFlows.delete(flowId);
     return { status: "expired" };
@@ -253,8 +365,48 @@ export async function pollWeiboLoginQr(
   };
 }
 
+export async function pollLoginQr(
+  flowId: unknown,
+): Promise<{ status: "pending" | "scanned" | "expired" | "authenticated" | "verification-required" }> {
+  if (typeof flowId !== "string") throw new Error("无效的登录二维码");
+  const flow = qrFlows.get(flowId);
+  if (!flow || flow.expiresAt <= Date.now()) {
+    qrFlows.delete(flowId);
+    return { status: "expired" };
+  }
+  if (flow.accountKey === "weibo") return pollWeiboLoginQr(flowId);
+  const params = new URLSearchParams({ qrcode_key: flow.qrid });
+  const response = await fetchPage(`https://passport.bilibili.com/x/passport-login/web/qrcode/poll?${params}`);
+  const payload = object(await response.json());
+  if (qrFlows.get(flowId) !== flow) return { status: "expired" };
+  if (payload.code !== 0) throw new Error("哔哩哔哩扫码状态无法识别，请使用官方登录入口");
+  const data = object(payload.data);
+  if (data.code === 86101) return { status: "pending" };
+  if (data.code === 86090) return { status: "scanned" };
+  if (data.code === 86038) {
+    qrFlows.delete(flowId);
+    return { status: "expired" };
+  }
+  if (data.code !== 0) throw new Error("哔哩哔哩扫码状态无法识别，请使用官方登录入口");
+  qrFlows.delete(flowId);
+  const { logins } = await configurePublishWorkflow();
+  return {
+    status:
+      logins.find((login) => login.accountKey === "bilibili")?.status === "authenticated"
+        ? "authenticated"
+        : "verification-required",
+  };
+}
+
 export function publishWorkflowMessageHandler(
-  request: { action?: string; operation?: unknown; type?: unknown; names?: unknown; flowId?: unknown },
+  request: {
+    action?: string;
+    operation?: unknown;
+    type?: unknown;
+    names?: unknown;
+    flowId?: unknown;
+    accountKey?: unknown;
+  },
   sender: chrome.runtime.MessageSender,
   sendResponse: (response: unknown) => void,
 ): boolean {
@@ -272,9 +424,12 @@ export function publishWorkflowMessageHandler(
       case "configure":
         return await configurePublishWorkflow();
       case "qr":
-        return { qr: await createWeiboLoginQr() };
+        if (request.accountKey === "weibo" || request.accountKey === undefined)
+          return { qr: await createWeiboLoginQr() };
+        if (request.accountKey === "bilibili") return { qr: await createBilibiliLoginQr() };
+        throw new Error("此平台暂未接入二维码登录");
       case "poll":
-        return await pollWeiboLoginQr(request.flowId);
+        return await pollLoginQr(request.flowId);
       case "cancel-qr": {
         if (typeof request.flowId === "string") qrFlows.delete(request.flowId);
         return {};
