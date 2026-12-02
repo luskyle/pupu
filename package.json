@@ -41,7 +41,7 @@
     "@heroui/theme": "2.4.26",
     "@mozilla/readability": "^0.6.0",
     "@plasmohq/storage": "^1.11.0",
-    "docx-preview": "^0.4.0",
+    "docx-preview": "^0.4.1",
     "dompurify": "^3.4.15",
     "html-to-image": "^1.11.13",
     "html2canvas": "^1.4.1",
@@ -54,10 +54,10 @@
     "qrcode.react": "^4.2.0",
     "react": "18.2.0",
     "react-dom": "18.2.0",
-    "react-viewer": "^3.2.2",
+    "react-viewer": "^3.2.7",
     "tailwindcss": "3.4.19",
-    "turndown": "^7.2.0",
-    "video-react": "^0.16.0"
+    "turndown": "^7.2.5",
+    "video-react": "^0.16.1"
   },
   "devDependencies": {
     "electron": "^44.7.0",
