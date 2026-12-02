@@ -295,7 +295,7 @@ const waitForTabComplete = async (tabId: number, timeoutMs: number, expectReload
  *
  * 结果来自 executeScript 本身：注入函数 resolve 记为「已填充」（内容写入了平台页面，
  * 是否真的发布由用户或平台页面决定，所以不叫成功），reject 记为「失败」并带回原因，
- * 超时记为「待确认」。
+ * 超时记为「待确认」；微博动态的图片任务不设填充截止。
  */
 const injectToTab = async (
   tab: chrome.tabs.Tab,
@@ -333,7 +333,11 @@ const injectToTab = async (
         : chrome.scripting
             .executeScript({ target: { tabId }, func: info.injectFunction, args: [data] })
             .then(assertInjectionSucceeded);
-      await withTimeout(inject, INJECT_TIMEOUT_MS, `填充超过 ${INJECT_TIMEOUT_MS / 1000} 秒仍未返回`);
+      if (platform.name === "DYNAMIC_WEIBO" && "images" in data.data && data.data.images.length > 0) {
+        await inject;
+      } else {
+        await withTimeout(inject, INJECT_TIMEOUT_MS, `填充超过 ${INJECT_TIMEOUT_MS / 1000} 秒仍未返回`);
+      }
     }
     return { name: platform.name, tabId, status: "filled" };
   } catch (error) {
@@ -348,6 +352,9 @@ const injectToTab = async (
 };
 
 export async function createTabsForPlatforms(data: SyncData) {
+  for (const platform of data.platforms) {
+    if (!Object.hasOwn(infoMap, platform.name)) throw new Error(`未找到平台适配器：${platform.name}`);
+  }
   const tabs: { tab: chrome.tabs.Tab; platformInfo: SyncDataPlatform }[] = [];
   /**
    * 各平台的填充结果。这里只收集不等待 —— 保持既有的「创建标签页 → 等加载 → 等 3 秒」节奏不变，

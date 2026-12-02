@@ -1,5 +1,4 @@
 import { Storage } from "@plasmohq/storage";
-import { ping } from "~background/services/api";
 import { logger } from "~utils/logger";
 import { getAlipayAccountInfo } from "./account/alipay";
 import { getBilibiliAccountInfo } from "./account/bilibili";
@@ -247,49 +246,6 @@ export async function removeAccountInfo(accountKey: string): Promise<void> {
   }
 }
 
-export interface RefreshResult {
-  accounts: Record<string, AccountInfo>;
-  errors: Record<string, string>;
-}
-
-/**
- * 刷新所有平台的账号信息
- * @returns 所有账号信息的映射表和错误信息
- */
-export async function refreshAllAccountInfo(): Promise<RefreshResult> {
-  const results: Record<string, AccountInfo> = {};
-  const errors: Record<string, string> = {};
-
-  // 只获取一次平台信息，避免每个平台重复调用 getPlatformInfos（加快刷新速度）
-  const platformInfos = await getPlatformInfos();
-
-  // 并行刷新所有账号信息
-  await Promise.allSettled(
-    Object.entries(refreshAccountInfoMap).map(async ([accountKey]) => {
-      try {
-        if (accountKey) {
-          const accountInfo = await refreshAccountInfo(accountKey, platformInfos);
-          if (accountInfo) {
-            results[accountKey] = accountInfo;
-          } else {
-            errors[accountKey] = chrome.i18n.getMessage("refreshAccountsNotLoggedIn");
-          }
-        }
-      } catch (error) {
-        logger.error(`刷新账号信息失败: ${accountKey}`, error);
-        errors[accountKey] = (error as Error).message || chrome.i18n.getMessage("refreshAccountsError");
-      }
-    }),
-  );
-
-  await ping(true);
-
-  return {
-    accounts: results,
-    errors,
-  };
-}
-
 export async function getAccountInfoFromPlatformInfos(platformInfos: PlatformInfo[]): Promise<PlatformInfo[]> {
   const accountInfoMap: Record<string, AccountInfo> = (await storage.get(ACCOUNT_INFO_STORAGE_KEY)) || {};
 
@@ -308,81 +264,4 @@ export async function getAccountInfoFromPlatformInfo(platformInfo: PlatformInfo)
     platformInfo.accountInfo = accountInfoMap[platformInfo.accountKey];
   }
   return platformInfo;
-}
-
-/**
- * 清空所有平台域名的 Cookie（真正登出各平台，下次需重新登录认证）。
- * 从平台信息（homeUrl）收集所有域名（含二级父域），逐个 chrome.cookies.removeAll。
- * 需要 manifest "cookies" 权限 + host_permissions 覆盖所有 https 域名。
- */
-export async function clearAllPlatformCookies(): Promise<void> {
-  try {
-    const platforms = await getPlatformInfos();
-    // 收集所有平台域名（homeUrl 主机名 + 二级父域）
-    const hosts = new Set<string>();
-    for (const p of platforms) {
-      if (!p.homeUrl) continue;
-      try {
-        const host = new URL(p.homeUrl).hostname;
-        hosts.add(host);
-        const parts = host.split(".");
-        // 补上二级父域（如 t.bilibili.com → bilibili.com），覆盖父域 cookie
-        if (parts.length > 2) hosts.add(parts.slice(-2).join("."));
-      } catch {
-        // 非法 URL 忽略
-      }
-    }
-    // getAll({domain}) 匹配不到子域 host-only cookie（如 passport.bilibili.com），
-    // 因此全量遍历浏览器可见 cookie，删除 domain 属于任一平台域（含其子域）的 cookie
-    const allCookies = await chrome.cookies.getAll({});
-    const baseHosts = [...hosts];
-    let removed = 0;
-    for (const cookie of allCookies) {
-      const domain = cookie.domain.replace(/^\./, "");
-      const isPlatform = baseHosts.some((h) => domain === h || domain.endsWith(`.${h}`));
-      if (!isPlatform) continue;
-      try {
-        const cookieUrl = `${cookie.secure ? "https" : "http"}://${domain}${cookie.path}`;
-        await chrome.cookies.remove({ url: cookieUrl, name: cookie.name });
-        removed++;
-      } catch {
-        // 单个 cookie 失败忽略
-      }
-    }
-    logger.debug(`[pupu-cache] 平台 Cookie 清理完成：${baseHosts.length} 个域名，删除 ${removed} 个 cookie`);
-  } catch (error) {
-    logger.error("[pupu-cache] 清理平台 Cookie 失败", error);
-  }
-}
-
-/**
- * 彻底清空缓存：浏览器本地存储（localStorage）+ 会话存储（sessionStorage）
- * + 扩展存储中的账号信息缓存（pupu_account_info）与量子保活数据（quantumEntanglement）
- * + 所有平台域名的 Cookie（真正登出）。
- */
-export async function clearAllCache(): Promise<void> {
-  try {
-    localStorage.clear();
-  } catch {
-    // 某些上下文可能无 localStorage，忽略
-  }
-  try {
-    sessionStorage.clear();
-  } catch {
-    // ignore
-  }
-  try {
-    await chrome.storage.local.remove([ACCOUNT_INFO_STORAGE_KEY, "quantumEntanglement"]);
-  } catch {
-    // ignore
-  }
-  // 清空所有平台 Cookie（真正登出，下次需重新登录）
-  await clearAllPlatformCookies();
-}
-
-/**
- * 清空账号信息缓存（行为升级：彻底清空本地 / 会话 / 扩展存储）
- */
-export async function clearAllAccountInfo(): Promise<void> {
-  await clearAllCache();
 }

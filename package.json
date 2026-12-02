@@ -24,6 +24,7 @@
     "package": "plasmo package && node scripts/rename-package.mjs chrome",
     "package:firefox": "plasmo package --target=firefox-mv3 && node scripts/rename-package.mjs firefox",
     "lint:firefox": "node scripts/lint-firefox-package.mjs",
+    "verify:firefox": "node scripts/verify-firefox.mjs",
     "crx": "node scripts/pack-crx.mjs",
     "verify:crx": "node scripts/verify-crx.mjs",
     "test": "vitest run",

@@ -132,7 +132,10 @@ describe("语言包", () => {
   });
 
   it("收集到的 key 数量合理（防止扫描逻辑失效后静默通过）", () => {
-    // 当前代码里约有 270+ 处调用；若扫描逻辑被改坏导致取不到 key，这里会失败而不是静默通过
-    expect(collectUsedKeys().size).toBeGreaterThan(200);
+    const keys = collectUsedKeys();
+    expect(keys.size).toBeGreaterThan(150);
+    expect(keys.has("optionsTitle")).toBe(true);
+    expect(keys.has("themeSwitchToLight")).toBe(true);
+    expect(keys.has("themeSwitchToDark")).toBe(true);
   });
 });

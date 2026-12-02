@@ -26,7 +26,11 @@
           window.fixtureState.files.push({ name: file.name, size: file.size, type: file.type });
           const icon = document.createElement("i");
           icon.title = "删除";
-          document.querySelector("#uploads").append(icon);
+          const holder = document.createElement("div");
+          const thumbnail = document.createElement("img");
+          thumbnail.src = "/pupu-test-image.png";
+          holder.append(thumbnail, icon);
+          document.querySelector("#uploads").append(holder);
         }
         const status = document.createElement("p");
         status.textContent = "上传完成";

@@ -30,15 +30,6 @@ export async function openSidebarWithState(state: Record<string, unknown>): Prom
   }
 }
 
-export async function openSidebarFromBackground(state: Record<string, unknown>): Promise<void> {
-  if (getFirefoxSidebar()) {
-    await chrome.storage.local.set(state);
-    await chrome.tabs.create({ url: chrome.runtime.getURL("sidepanel.html") });
-    return;
-  }
-  await openSidebarWithState(state);
-}
-
 export function closeSidebarWhenIdle(): void {
   // Firefox 不允许在计时器或存储变更事件中调用 sidebarAction.close。
   if (!getFirefoxSidebar()) window.close();

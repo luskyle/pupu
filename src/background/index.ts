@@ -8,11 +8,11 @@ import {
   getPlatformInfos,
 } from "~sync/common";
 import { logger } from "~utils/logger";
-import { openSidebarFromBackground } from "~utils/sidebar";
 import QuantumEntanglementKeepAlive from "../utils/keep-alive";
 import { agentMessageHandler } from "./services/agent";
 import { linkExtensionMessageHandler, starter } from "./services/api";
 import { firefoxMediaMessageHandler } from "./services/firefox-media";
+import { assertPublishWorkflow, publishWorkflowMessageHandler } from "./services/publish-workflow";
 import {
   addTabsManagerMessages,
   collectInjectionResults,
@@ -22,6 +22,7 @@ import {
   tabsManagerMessageHandler,
 } from "./services/tabs";
 import { trustDomainMessageHandler } from "./services/trust-domain";
+import { registerWeiboRequestHeaders, weiboRequestMessageHandler } from "./services/weibo-request";
 
 const storage = new Storage({
   area: "local",
@@ -41,7 +42,7 @@ async function initDefaultTrustedDomains() {
 
 chrome.runtime.onInstalled.addListener((object) => {
   if (object.reason === "install") {
-    chrome.tabs.create({ url: chrome.runtime.getURL("options.html#tab=about") });
+    chrome.tabs.create({ url: chrome.runtime.getURL("options.html") });
   }
   initDefaultTrustedDomains();
   if (chrome.sidePanel?.setPanelBehavior) {
@@ -56,6 +57,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   const handled =
     agentMessageHandler(request, sender, sendResponse) ||
     firefoxMediaMessageHandler(request, sender, sendResponse) ||
+    publishWorkflowMessageHandler(request, sender, sendResponse) ||
+    weiboRequestMessageHandler(request, sender, sendResponse) ||
     defaultMessageHandler(request, sender, sendResponse) ||
     tabsManagerMessageHandler(request, sender, sendResponse) ||
     trustDomainMessageHandler(request, sender, sendResponse) ||
@@ -68,6 +71,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 chrome.tabs.onRemoved.addListener((tabId) => {
   tabsManagerHandleTabRemoved(tabId);
 });
+registerWeiboRequestHeaders();
 // Listen Message || 监听消息 || END
 
 // Message Handler || 消息处理器 || START
@@ -102,12 +106,7 @@ const defaultMessageHandler = (request, _sender, sendResponse) => {
     return true;
   }
   if (request.action === "PUPU_EXTENSION_REFRESH_ACCOUNT_INFOS") {
-    void openSidebarFromBackground({ refreshAccountsView: true })
-      .then(() => sendResponse({ status: "ok" }))
-      .catch((error) => {
-        logger.error("打开账号视图失败:", error);
-        sendResponse({ status: "error", error: error instanceof Error ? error.message : String(error) });
-      });
+    sendResponse({ status: "error", error: "账号刷新功能已移除，请在发布流程中配置登录" });
     return true;
   }
   if (request.action === "PUPU_EXTENSION_PUBLISH_NOW") {
@@ -118,6 +117,7 @@ const defaultMessageHandler = (request, _sender, sendResponse) => {
     }
     (async () => {
       try {
+        await assertPublishWorkflow(data.platforms.map((platform) => platform.name));
         const { tabs, injections } = await createTabsForPlatforms(data);
         if (tabs.length === 0) {
           // 只创建了标签页分组却没有任何可注入的平台，等同于什么都没做，必须如实报错

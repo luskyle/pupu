@@ -1,0 +1,483 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { createRequire } from "node:module";
+import { createServer as createSocketServer } from "node:net";
+import { dirname, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const output = resolve(root, "build/firefox-verification");
+const require = createRequire(import.meta.url);
+const webExt = resolve(dirname(require.resolve("web-ext")), "bin/web-ext.js");
+const firefox = process.env.FIREFOX_BINARY || "/usr/bin/firefox-nightly";
+const report = { checks: [], consoleErrors: [], requests: [], cases: {} };
+let fixtureAuthenticated = false;
+await mkdir(output, { recursive: true });
+const manifest = JSON.parse(await readFile(resolve(root, "build/firefox-mv3-prod/manifest.json"), "utf8"));
+assert.equal(manifest.browser_specific_settings?.gecko?.id, "pupu@luskyle.github.io");
+report.build = {
+  version: manifest.version,
+  adapterSha256: createHash("sha256").update(await readFile(resolve(root, "build/firefox-mv3-prod/firefox-adapters.js"))).digest("hex"),
+};
+const image = await readFile(resolve(root, "assets/icon.png"));
+const imageHash = createHash("sha256").update(image).digest("hex");
+const check = (name) => {
+  report.checks.push(name);
+  console.log(`PASS ${name}`);
+};
+
+const fixture = `<!doctype html><meta charset="utf-8">
+<title>pupu Firefox local publishing fixture</title>
+<textarea placeholder="有什么新鲜事想分享给大家？"></textarea>
+<input type="file" accept="image/*" multiple>
+<div id="uploads"></div><button disabled><span class="woo-button-content">发送</span></button>
+<p id="receipt"></p>
+<script>
+const run = new URL(location.href).searchParams.get("case");
+const button = document.querySelector("button");
+document.querySelector("textarea").oninput = () => { button.disabled = false; };
+document.querySelector("input").onchange = async (event) => {
+  const entries = [...event.target.files].map(file => {
+    const holder = document.createElement("div");
+    const icon = document.createElement("i");
+    icon.title = "删除";
+    holder.append(icon);
+    document.querySelector("#uploads").append(holder);
+    return {file,holder};
+  });
+  event.target.value = "";
+  button.disabled = false;
+  for (const {file,holder} of entries) {
+    const response = await fetch("/upload?case=" + run + "&name=" + encodeURIComponent(file.name), {
+      method: "POST", body: file, headers: {"Content-Type": file.type}
+    });
+    if (!response.ok) {
+      holder.remove();
+      const toast = document.createElement("div");
+      toast.className = "woo-toast-main";
+      toast.setAttribute("aria-hidden", "false");
+      toast.innerHTML = '<div class="woo-toast-body">上传图片失败:系统异常(-100)</div>';
+      document.body.append(toast);
+      setTimeout(() => toast.remove(), 1500);
+      return;
+    }
+    const thumb = document.createElement("img");
+    thumb.src = "/image.png";
+    holder.prepend(thumb);
+  }
+  button.disabled = false;
+};
+button.onclick = async () => {
+  const response = await fetch("/publish?case=" + run, {
+    method: "POST",
+    body: JSON.stringify({content: document.querySelector("textarea").value,
+      images: document.querySelectorAll('i[title="删除"]').length})
+  });
+  if (response.ok) document.querySelector("#receipt").textContent = "发布成功";
+};
+</script>`;
+
+const server = createServer(async (request, response) => {
+  try {
+    const url = new URL(request.url, "http://localhost");
+    const name = url.searchParams.get("case");
+    const state = report.cases[name];
+    if (url.pathname === "/auth") {
+      response.writeHead(200, { "Content-Type": "text/html" }).end(
+        `<script>window.$CONFIG={"uid":${fixtureAuthenticated ? "12345" : '""'}};</script>`,
+      );
+    } else if (url.pathname === "/qr") {
+      response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({
+        retcode: 20000000,
+        data: { qrid: "pupu-local-login-fixture", image: "https://v2.qr.weibo.cn/inf/gen?pupu-fixture=1" },
+      }));
+    } else if (url.pathname === "/qr-check") {
+      response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ retcode: 50114001 }));
+    } else if (url.pathname === "/image.png") {
+      response.writeHead(200, { "Content-Type": "image/png" }).end(image);
+    } else if (url.pathname === "/upload" && state) {
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      const body = Buffer.concat(chunks);
+      state.uploads.push({
+        name: url.searchParams.get("name"),
+        type: request.headers["content-type"],
+        size: body.length,
+        hash: createHash("sha256").update(body).digest("hex"),
+      });
+      await delay(name === "slow-upload" ? 35_000 : 1500);
+      response.writeHead(name === "upload-error" ? 500 : 200).end();
+    } else if (url.pathname === "/publish" && state) {
+      let body = "";
+      for await (const chunk of request) body += chunk;
+      state.submissions.push(JSON.parse(body));
+      response.writeHead(200, { "Content-Type": "application/json" }).end('{"ok":true}');
+    } else {
+      response.writeHead(200, {
+        "Content-Type": "text/html; charset=utf-8",
+        "Content-Security-Policy": "default-src 'self'; script-src 'unsafe-inline'; connect-src 'self'",
+      }).end(fixture);
+    }
+  } catch (error) {
+    console.error(error);
+    response.writeHead(500).end();
+  }
+});
+server.listen(0, "127.0.0.1");
+await once(server, "listening");
+const fixtureURL = `http://127.0.0.1:${server.address().port}`;
+const portProbe = createSocketServer();
+portProbe.listen(0, "127.0.0.1");
+await once(portProbe, "listening");
+const port = portProbe.address().port;
+await new Promise((resolve) => portProbe.close(resolve));
+
+let browserLog = "";
+let firefoxPid;
+const browser = spawn(process.execPath, [
+  webExt, "run", "--source-dir", resolve(root, "build/firefox-mv3-prod"),
+  "--firefox", firefox, "--no-reload", "--no-input", "--no-config-discovery",
+  "--args=-headless", `--args=--remote-debugging-port=${port}`, "--start-url=about:blank",
+], { cwd: root, env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+browser.stdout.on("data", (chunk) => { browserLog += chunk; });
+browser.stderr.on("data", (chunk) => { browserLog += chunk; });
+let launchError;
+browser.on("error", (error) => { launchError = error; });
+let socket;
+let commandId = 0;
+const commands = new Map();
+let extensionContext;
+let panelContext;
+let origin;
+
+async function until(read, description, timeout = 30_000) {
+  const deadline = Date.now() + timeout;
+  let value;
+  while (Date.now() < deadline) {
+    value = await read();
+    if (value) return value;
+    if (launchError) throw launchError;
+    await delay(100);
+  }
+  throw new Error(`Timed out: ${description}; last value: ${JSON.stringify(value)}`);
+}
+
+function command(method, params = {}) {
+  const id = ++commandId;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      commands.delete(id);
+      reject(new Error(`BiDi command timed out: ${method}`));
+    }, 60_000);
+    commands.set(id, {
+      resolve: (value) => { clearTimeout(timer); resolve(value); },
+      reject: (error) => { clearTimeout(timer); reject(new Error(`${method}: ${error.message}`)); },
+    });
+    socket.send(JSON.stringify({ id, method, params }));
+  });
+}
+
+async function evaluate(context, expression) {
+  const result = await command("script.evaluate", {
+    target: { context }, expression: `(async () => JSON.stringify(await (async () => { ${expression} })()))()`,
+    awaitPromise: true, userActivation: true,
+  });
+  if (result.type === "exception") throw new Error(result.exceptionDetails.text);
+  return result.result.value === undefined ? undefined : JSON.parse(result.result.value);
+}
+
+async function click(context, expression) {
+  await evaluate(context, `
+    const el = ${expression};
+    if (!el) throw new Error("Missing click target");
+    if (el.disabled) throw new Error("Click target is disabled");
+    el.click();
+    return true;
+  `);
+}
+
+const buttonByMessage = (key) =>
+  `[...document.querySelectorAll("button")].find(el=>el.textContent.trim()===chrome.i18n.getMessage(${JSON.stringify(key)}))`;
+
+try {
+  await until(async () => {
+    try { await fetch(`http://127.0.0.1:${port}/`); return true; } catch { return false; }
+  }, "Firefox debugging endpoint");
+  socket = new WebSocket(`ws://127.0.0.1:${port}/session`);
+  await once(socket, "open");
+  socket.addEventListener("message", ({ data }) => {
+    const message = JSON.parse(data);
+    if (message.id !== undefined) {
+      const pending = commands.get(message.id);
+      commands.delete(message.id);
+      if (message.type === "error") pending?.reject(new Error(`${message.error}: ${message.message}`));
+      else pending?.resolve(message.result);
+    } else {
+      if (message.method === "log.entryAdded" && message.params.level === "error") {
+        report.consoleErrors.push(message.params.text);
+      }
+      if (message.method === "network.responseCompleted") {
+        const { response } = message.params;
+        const url = new URL(response.url);
+        if (url.origin === fixtureURL || (url.hostname === "weibo.com" && response.mimeType?.includes("text/html"))) {
+          report.requests.push({ url: `${url.origin}${url.pathname}`, status: response.status });
+        }
+      }
+    }
+  });
+  const { capabilities } = await command("session.new", { capabilities: { alwaysMatch: {} } });
+  report.browser = capabilities.browserVersion;
+  firefoxPid = capabilities["moz:processID"];
+  await command("session.subscribe", { events: ["log.entryAdded", "network.responseCompleted"] });
+  const editor = await until(async () => {
+    const tree = await command("browsingContext.getTree");
+    return tree.contexts.find((context) => context.url.startsWith("moz-extension://") && context.url.includes("options.html"));
+  }, "installed extension options page");
+  extensionContext = editor.context;
+  const extensionURL = new URL(editor.url);
+  origin = `${extensionURL.protocol}//${extensionURL.host}`;
+  await evaluate(extensionContext, 'location.hash = "tab=dynamic"; return true;');
+  await until(() => evaluate(extensionContext, `return document.querySelectorAll('[data-workflow-step="platforms"] input[type="checkbox"]').length===5;`), "platform-first home");
+  assert.equal(await evaluate(extensionContext, "return !!document.querySelector('textarea');"), false);
+  assert.equal(await evaluate(extensionContext, `return !!document.querySelector('button[aria-label="'+chrome.i18n.getMessage("optionsOpenAccounts")+'"]');`), false);
+  const removedRefresh = await evaluate(extensionContext, `return await chrome.runtime.sendMessage({action:"PUPU_EXTENSION_REFRESH_ACCOUNT_INFOS"});`);
+  assert.equal(removedRefresh.status, "error");
+  assert.ok(removedRefresh.error.includes("已移除"));
+  await evaluate(extensionContext, `await chrome.storage.local.set({refreshAccountsView:true}); return true;`);
+  check("local account entry and legacy refresh action are removed");
+  check("real Firefox loaded the unmodified extension");
+  check("home shows only the five retained dynamic platforms and no editor");
+  const homeScreenshot = await command("browsingContext.captureScreenshot", { context: extensionContext });
+  await writeFile(resolve(output, "home-platforms.png"), Buffer.from(homeScreenshot.data, "base64"));
+  const blockedEditor = await command("browsingContext.create", { type: "tab" });
+  await command("browsingContext.navigate", { context: blockedEditor.context, url: `${origin}/tabs/weibo-request.html`, wait: "complete" });
+  await until(() => evaluate(blockedEditor.context, `return !!document.querySelector('[role="alert"]');`), "direct editor prerequisite warning");
+  assert.equal(await evaluate(blockedEditor.context, `return !!document.querySelector('textarea');`), false);
+  const blockedPublish = await evaluate(blockedEditor.context, `
+    return await chrome.runtime.sendMessage({action:'PUPU_WEIBO_REQUEST_EXPERIMENT',operation:'publish',
+      content:'must not publish without configuration',imageId:'test',attemptId:crypto.randomUUID(),confirmed:true});
+  `);
+  assert.equal(blockedPublish.ok, false);
+  assert.ok(blockedPublish.error.includes("完成首页"));
+  await command("browsingContext.close", { context: blockedEditor.context });
+  check("direct experiment URL and runtime publication cannot bypass configuration");
+  if (process.argv.includes("--check-login-qr")) {
+    await click(extensionContext, `document.querySelector('[data-workflow-step="platforms"] input[type="checkbox"]')`);
+    await click(extensionContext, `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('下一步：登录配置'))`);
+    report.liveLoginQr = await until(() => evaluate(extensionContext, `
+      const image=document.querySelector('img[alt="微博官方登录二维码"]');
+      if(!image?.complete||!image.naturalWidth)return null;
+      return {imageLoaded:true,width:image.naturalWidth,height:image.naturalHeight,
+        editorVisible:!!document.querySelector('textarea'),
+        configured:(await chrome.storage.local.get('publishWorkflow')).publishWorkflow?.configured,
+        published:false};
+    `), "official Weibo QR image", 40_000);
+    assert.equal(report.liveLoginQr.configured, false);
+    assert.equal(report.liveLoginQr.editorVisible, false);
+    check("official QR image loads in extension; anonymous session cannot enter editor");
+    await click(extensionContext, `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('返回选择平台'))`);
+    await until(() => evaluate(extensionContext, `return !!(document.querySelector('[data-workflow-step="platforms"]')&&document.querySelector('input[type="checkbox"]'));`), "return to platform selection");
+  }
+  // Only this isolated test browser redirects official login requests to local fixtures.
+  await evaluate(extensionContext, `
+    chrome.webRequest.onBeforeRequest.addListener(details=>{
+      const url=new URL(details.url);
+      if(url.hostname==='v2.qr.weibo.cn'&&url.searchParams.has('pupu-fixture'))
+        return {redirectUrl:${JSON.stringify(`${fixtureURL}/image.png`)}};
+      if(details.tabId!==-1)return;
+      if(url.hostname==='weibo.com'&&url.pathname==='/')
+        return {redirectUrl:${JSON.stringify(`${fixtureURL}/auth`)}};
+      if(url.hostname==='passport.weibo.com'&&url.pathname==='/sso/v2/qrcode/image')
+        return {redirectUrl:${JSON.stringify(`${fixtureURL}/qr`)}};
+      if(url.hostname==='passport.weibo.com'&&url.pathname==='/sso/v2/qrcode/check')
+        return {redirectUrl:${JSON.stringify(`${fixtureURL}/qr-check`)}};
+    },{urls:['https://weibo.com/','https://passport.weibo.com/sso/v2/qrcode/*','https://v2.qr.weibo.cn/*']},['blocking']);
+    const input=document.querySelector('[data-workflow-step="platforms"] input[type="checkbox"]');if(!input.checked)input.click();
+    return true;
+  `);
+  await click(extensionContext, `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('下一步：登录配置'))`);
+  await until(() => evaluate(extensionContext, `return document.querySelector('[data-workflow-step="login"]')&&[...document.querySelectorAll('button')].some(b=>b.textContent.includes('下一步：编辑发布')&&b.disabled);`), "unauthenticated login gate");
+  await until(() => evaluate(extensionContext, `return [...document.querySelectorAll('button')].some(b=>b.textContent.includes('重新检查登录状态')&&!b.disabled);`), "initial login verification finished");
+  assert.equal(await evaluate(extensionContext, "return !!document.querySelector('textarea');"), false);
+  check("unauthenticated platform cannot reach the editor");
+  fixtureAuthenticated = true;
+  await click(extensionContext, `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('重新检查登录状态'))`);
+  await until(() => evaluate(extensionContext, `return [...document.querySelectorAll('button')].some(b=>b.textContent.includes('下一步：编辑发布')&&!b.disabled);`), "verified login unlock");
+  await click(extensionContext, `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('下一步：编辑发布'))`);
+  await until(() => evaluate(extensionContext, "return !!document.querySelector('textarea');"), "dynamic editor");
+  check("server-verified fixture login unlocks editor only after explicit next step");
+  await evaluate(extensionContext, `
+    localStorage.setItem("dynamicPlatforms", JSON.stringify(["DYNAMIC_WEIBO","DYNAMIC_DOUYIN","DYNAMIC_WEBHOOK"]));
+    return true;
+  `);
+
+  for (const [name, automatic] of [["manual", false], ["automatic", true], ["slow-upload", true], ["upload-error", true]]) {
+    report.cases[name] = { uploads: [], submissions: [] };
+    const text = `pupu Firefox ${name}: local verification only`;
+    await evaluate(extensionContext, `
+      await chrome.storage.local.set({pupu_extra_config:JSON.stringify({
+        DYNAMIC_WEIBO:{customInjectUrls:[${JSON.stringify(`${fixtureURL}/?case=${name}`)}]}
+      })});
+      const input = document.querySelector('[data-publish-type="dynamic"] textarea');
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value").set.call(input,${JSON.stringify(text)});
+      input.dispatchEvent(new Event("input",{bubbles:true}));
+      return true;
+    `);
+    await evaluate(extensionContext, `
+      const bytes=Uint8Array.from(atob(${JSON.stringify(image.toString("base64"))}),ch=>ch.charCodeAt(0));
+      const transfer=new DataTransfer();
+      for (const name of ["first.png","second.png"]) transfer.items.add(new File([bytes],name,{type:"image/png"}));
+      const input=document.querySelector('[data-publish-type="dynamic"] input[type="file"]');
+      input.files=transfer.files;
+      input.dispatchEvent(new Event("change",{bubbles:true}));
+      return true;
+    `);
+    await until(() => evaluate(extensionContext, `return document.querySelectorAll('[data-publish-type="dynamic"] img').length>=2;`), "image previews");
+    if (name === "manual") {
+      await click(extensionContext, `[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='关于')`);
+      assert.equal(await evaluate(extensionContext, `return document.querySelector('[data-publish-type="dynamic"] textarea').value;`), text);
+      await click(extensionContext, `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('返回发布流程'))`);
+      assert.equal(await evaluate(extensionContext, `return document.querySelector('[data-publish-type="dynamic"] textarea').value;`), text);
+      check("opening About preserves the authorized editor and draft");
+    }
+    const isAutomatic = await evaluate(extensionContext, `return document.querySelector('[data-publish-type="dynamic"] input[type="checkbox"]').checked;`);
+    if (isAutomatic !== automatic) {
+      await click(extensionContext, `document.querySelector('[data-publish-type="dynamic"] input[type="checkbox"]').closest("label")`);
+    }
+    await click(extensionContext, buttonByMessage("optionsSyncDynamic"));
+    const pending = await until(() => evaluate(extensionContext, `return (await chrome.storage.local.get("pendingPublishData")).pendingPublishData;`), "UI publish data");
+    assert.equal(pending.data.data.content, text);
+    assert.equal(pending.data.isAutoPublish, automatic);
+    assert.equal(pending.data.data.images.length, 2);
+    assert.ok(pending.data.data.images.every((file) => file.url.startsWith(`blob:${origin}/`)));
+    check(`${name}: editor generated extension-owned image blobs`);
+    if (!panelContext) {
+      await evaluate(extensionContext, `await chrome.tabs.create({url:chrome.runtime.getURL("sidepanel.html")}); return true;`);
+      panelContext = (await until(async () => {
+        const tree = await command("browsingContext.getTree");
+        return tree.contexts.find((context) => context.url === `${origin}/sidepanel.html`);
+      }, "publish confirmation page")).context;
+    }
+    await until(() => evaluate(panelContext, `return !!${buttonByMessage("optionsPublishConfirm")};`), "publish confirmation button");
+    const platformNames = await until(async () => {
+      const names = await evaluate(panelContext, `
+        return [...document.querySelectorAll('input[type="checkbox"]')].map(el=>el.closest("label").textContent.trim());
+      `);
+      return names.length > 0 && names;
+    }, "loaded platform choices");
+    assert.equal(platformNames.length, 1);
+    assert.equal(await evaluate(panelContext, `return document.querySelector('input[type="checkbox"]').disabled;`), true);
+    if (name === "manual") check("publish confirmation locks the home-selected platform");
+    await click(panelContext, buttonByMessage("optionsPublishConfirm"));
+    if (name === "slow-upload") {
+      await until(() => report.cases[name].uploads.length > 0, "slow upload started");
+      await delay(65_000);
+      const waiting = await evaluate(extensionContext, `
+        return await chrome.runtime.sendMessage({type:"PUPU_EXTENSION_TABS_MANAGER_REQUEST_TABS"});
+      `);
+      assert.equal(waiting[0].tabs[0].result.status, "pending", JSON.stringify(waiting));
+      assert.equal(report.cases[name].submissions.length, 0);
+      check("slow uploads stay pending beyond both former deadlines without sending early");
+    }
+    const groups = await until(async () => {
+      const groups = await evaluate(extensionContext, `
+        return await chrome.runtime.sendMessage({type:"PUPU_EXTENSION_TABS_MANAGER_REQUEST_TABS"});
+      `);
+      return groups?.some((group) => group.tabs.some((item) => item.result?.status && item.result.status !== "pending")) && groups;
+    }, `${name} publish result`, 65_000);
+    assert.equal(groups.length, 1, "stale saved platforms must not create extra tasks");
+    assert.equal(groups[0].tabs.length, 1, "only Weibo should be selected");
+    const item = groups[0].tabs[0];
+    report.cases[name].result = item.result;
+    assert.equal(item.platformInfo.name, "DYNAMIC_WEIBO");
+    assert.equal(item.result.status, name === "upload-error" ? "failed" : "filled", JSON.stringify(item.result));
+    const state = report.cases[name];
+    assert.equal(state.uploads.length, name === "upload-error" ? 1 : 2);
+    for (const upload of state.uploads) {
+      assert.equal(upload.type, "image/png");
+      assert.equal(upload.hash, imageHash, "image bytes must survive Firefox cross-origin media transfer");
+    }
+    assert.equal(state.submissions.length, automatic && name !== "upload-error" ? 1 : 0);
+    if (state.submissions.length) {
+      assert.deepEqual(state.submissions[0], { content: text, images: 2 });
+      assert.ok(report.requests.some((request) => request.url === `${fixtureURL}/publish` && request.status === 200));
+    }
+    if (name === "manual") {
+      const target = (await command("browsingContext.getTree")).contexts.find((context) => context.url === `${fixtureURL}/?case=manual`);
+      assert.ok(target, "the publishing tab must exist");
+      assert.equal(await evaluate(target.context, "return document.querySelector('textarea').value;"), text);
+      const screenshot = await command("browsingContext.captureScreenshot", { context: target.context });
+      await writeFile(resolve(output, "manual-filled.png"), Buffer.from(screenshot.data, "base64"));
+    }
+    const statusKey = name === "upload-error" ? "sidepanelPublishStatusFailed" : "sidepanelPublishStatusFilled";
+    await until(() => evaluate(panelContext, `
+      return [...document.querySelectorAll("span")].some(el=>el.textContent===chrome.i18n.getMessage(${JSON.stringify(statusKey)}));
+    `), "visible publish task result");
+    check(`${name}: full UI, background, media, upload and result round trip`);
+    await click(panelContext, `document.querySelector('button[aria-label="'+chrome.i18n.getMessage("sidepanelCompleteTask")+'"]')`);
+    await until(() => evaluate(extensionContext, `
+      return (await chrome.runtime.sendMessage({type:"PUPU_EXTENSION_TABS_MANAGER_REQUEST_TABS"})).length===0;
+    `), "completed task removal");
+    await click(extensionContext, `document.querySelector('[data-publish-type="dynamic"] button[title="'+chrome.i18n.getMessage("optionsClearAll")+'"]')`);
+    await delay(500);
+  }
+  const uploadErrors = report.consoleErrors.filter((error) => error.includes("上传图片失败:系统异常(-100)"));
+  assert.equal(uploadErrors.length, 1, "the intentional upload failure must reach the result and console");
+  fixtureAuthenticated = false;
+  const expired = await evaluate(extensionContext, `
+    return await chrome.runtime.sendMessage({action:'PUPU_EXTENSION_PUBLISH_NOW',data:{
+      platforms:[{name:'DYNAMIC_WEIBO',injectUrl:${JSON.stringify(`${fixtureURL}/?case=manual`)}}],
+      isAutoPublish:false,data:{title:'',content:'must not be published',images:[],videos:[]}
+    }});
+  `);
+  assert.equal(expired.ok, false);
+  assert.ok(expired.error.includes("登录已失效"));
+  await until(() => evaluate(extensionContext, "return !!document.querySelector('[data-workflow-step=\"login\"]');"), "expired login returns to configuration");
+  check("expired login is rejected by background and returns UI to configuration");
+  report.success = true;
+  if (process.argv.includes("--check-live")) {
+    try {
+      const live = await command("browsingContext.create", { type: "tab" });
+      await command("browsingContext.navigate", { context: live.context, url: "https://weibo.com", wait: "none" });
+      report.liveWeibo = await until(() => evaluate(live.context, `
+        if (document.readyState === "loading" || !document.body?.innerText) return null;
+        return {url:location.origin+location.pathname,title:document.title,
+          editorPresent:!!document.querySelector('textarea[placeholder="有什么新鲜事想分享给大家？"]'),
+          imageInputPresent:!!document.querySelector('input[type="file"]'),
+          loginRequired: location.pathname.startsWith("/newlogin") || /登录|Log in|Sign in/.test(document.body.innerText),
+          published:false};
+      `), "live Weibo readiness", 20_000);
+      console.log("LIVE_WEIBO", JSON.stringify(report.liveWeibo));
+    } catch (error) {
+      report.liveWeibo = { blocked: true, error: error.message, published: false };
+      console.warn("Live Weibo check blocked:", error.message);
+    }
+  }
+} catch (error) {
+  report.error = error.stack;
+  console.error(error);
+  process.exitCode = 1;
+} finally {
+  if (socket?.readyState === WebSocket.OPEN) {
+    try { await command("session.end"); } catch (error) { console.error(error.message); }
+    socket.close();
+  }
+  if (firefoxPid) {
+    try { process.kill(firefoxPid, "SIGTERM"); } catch (error) {
+      if (error.code !== "ESRCH") throw error;
+    }
+  }
+  if (browser.exitCode === null && browser.signalCode === null) {
+    await Promise.race([once(browser, "exit"), delay(5000)]);
+    if (browser.exitCode === null && browser.signalCode === null) browser.kill("SIGTERM");
+  }
+  server.closeAllConnections();
+  await new Promise((resolve) => server.close(resolve));
+  await writeFile(resolve(output, "browser.log"), browserLog);
+  await writeFile(resolve(output, "report.json"), `${JSON.stringify(report, null, 2)}\n`);
+}

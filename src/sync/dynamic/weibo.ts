@@ -1,7 +1,18 @@
-import { logger } from "~utils/logger";
 import type { DynamicData, SyncData } from "../common";
 
 export async function DynamicWeibo(data: SyncData) {
+  // executeScript 序列化函数时不会携带模块导入，日志工具需在函数内定义。
+  const logger = {
+    debug: (...args: unknown[]) => {
+      if (
+        (typeof process !== "undefined" && process.env.NODE_ENV === "development") ||
+        (globalThis as { __PUPU_DEBUG__?: boolean }).__PUPU_DEBUG__ === true
+      ) {
+        console.log(...args);
+      }
+    },
+    error: (...args: unknown[]) => console.error(...args),
+  };
   const { content, images, title } = data.data as DynamicData;
 
   function waitForElement(selector: string, timeout = 10000): Promise<Element> {
@@ -32,38 +43,50 @@ export async function DynamicWeibo(data: SyncData) {
     });
   }
 
-  // 辅助函数：等待多个元素出现
-  function waitForElements(selector: string, count: number, timeout = 30000): Promise<Element[]> {
+  // 微博上传尚未完成时也可能启用发送按钮，必须核对每张远程缩略图。
+  function waitForUploadsToComplete(startUpload: () => void): Promise<void> {
     return new Promise((resolve, reject) => {
-      const checkElements = () => {
-        const elements = document.querySelectorAll(selector);
-        if (elements.length >= count) {
-          resolve(Array.from(elements));
-          return;
-        }
-
-        if (Date.now() - startTime > timeout) {
-          reject(new Error(`未能在 ${timeout}ms 内找到 ${count} 个 "${selector}" 元素`));
-          return;
-        }
-
-        setTimeout(checkElements, 100);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let settled = false;
+      const errorSelector = '.woo-toast-main[aria-hidden="false"] .woo-toast-body';
+      const previousErrors = new Map(
+        Array.from(document.querySelectorAll(errorSelector)).map((toast) => [toast, toast.textContent?.trim()]),
+      );
+      const finish = (error?: Error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        observer.disconnect();
+        if (error) reject(error);
+        else resolve();
       };
-
-      const startTime = Date.now();
-      checkElements();
-    });
-  }
-
-  // 辅助函数：等待所有图片上传完成
-  // 判断依据：①无"上传中"遮罩（兼容旧 class 及变体）；②所有图片缩略图已加载出真实图
-  // （complete && naturalWidth>0 && src 为 http）；③发送按钮已可点击（平台视角的最终信号）。
-  // 满足 ①+② 或 ③ 即认为上传完成，避免图片还没传完就点发送导致动态发布失败。
-  function waitForUploadsToComplete(timeout = 120000): Promise<void> {
-    return new Promise((resolve) => {
-      const startTime = Date.now();
+      const checkUploadError = () => {
+        for (const [toast, message] of previousErrors) {
+          if (!toast.matches(errorSelector) || !toast.isConnected || toast.textContent?.trim() !== message) {
+            previousErrors.delete(toast);
+          }
+        }
+        for (const toast of document.querySelectorAll(errorSelector)) {
+          const message = toast.textContent?.trim();
+          if (message?.startsWith("上传图片失败:") && !previousErrors.has(toast)) {
+            finish(new Error(message));
+            return;
+          }
+        }
+      };
+      // 官网上传失败会删除图片卡片并短暂显示 toast，须在触发上传前开始监听。
+      const observer = new MutationObserver(checkUploadError);
+      observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+        attributes: true,
+        attributeFilter: ["aria-hidden"],
+      });
 
       const checkStatus = () => {
+        checkUploadError();
+        if (settled) return;
         // 上传中遮罩（兼容旧 class 与可能的变体）
         const loadingElements = document.querySelectorAll(
           '.Image_loading_1lfUB, [class*="Image_loading"], [class*="woo-pic-loading"]',
@@ -77,36 +100,30 @@ export async function DynamicWeibo(data: SyncData) {
             return holder?.querySelector("img");
           })
           .filter(Boolean) as HTMLImageElement[];
+        if (thumbImgs.some((im) => im.src.startsWith("http") && im.complete && im.naturalWidth === 0)) {
+          finish(new Error("微博图片无法加载，请检查微博页面"));
+          return;
+        }
         const allThumbsLoaded =
-          deleteIcons.length > 0 &&
+          deleteIcons.length >= images.length &&
           thumbImgs.length >= deleteIcons.length &&
           thumbImgs.every((im) => im.complete && im.naturalWidth > 0 && im.src.startsWith("http"));
 
-        // 发送按钮是否已可点击
-        const sendButton = Array.from(document.querySelectorAll("button")).find((b) =>
-          b.textContent?.includes("发送"),
-        ) as HTMLButtonElement | undefined;
-        const sendReady = !!sendButton && !sendButton.disabled;
-
-        if ((loadingElements.length === 0 && allThumbsLoaded) || sendReady) {
+        if (loadingElements.length === 0 && allThumbsLoaded) {
           logger.debug("所有图片上传已完成。");
-          resolve();
+          finish();
           return;
         }
 
-        // 检查是否超时（超时后继续尝试发布，不卡死流程）
-        if (Date.now() - startTime > timeout) {
-          logger.warn(`图片上传在 ${timeout}ms 内未完成，继续尝试发布`);
-          resolve();
-          return;
-        }
-
-        // 稍后重试
-        setTimeout(checkStatus, 500);
+        timer = setTimeout(checkStatus, 500);
       };
 
-      // `waitForElements` 返回后，加载动画可能还未渲染出来，延迟一下首次检查
-      setTimeout(checkStatus, 100);
+      try {
+        startUpload();
+        timer = setTimeout(checkStatus, 100);
+      } catch (error) {
+        finish(error instanceof Error ? error : new Error(String(error)));
+      }
     });
   }
 
@@ -118,20 +135,30 @@ export async function DynamicWeibo(data: SyncData) {
       return;
     }
 
-    const dataTransfer = new DataTransfer();
+    // Firefox 页面无法读取扩展隔离域创建的 File，连同构造参数一起使用页面域。
+    const pageWindow = (window as Window & { wrappedJSObject?: Window & typeof globalThis }).wrappedJSObject;
+    const dataTransfer = pageWindow ? new pageWindow.DataTransfer() : new DataTransfer();
 
     for (const file of images) {
       const response = await fetch(file.url);
+      if (!response.ok) throw new Error(`读取图片失败: ${file.name} (${response.status})`);
       const blob = await response.blob();
-      const imageFile = new File([blob], file.name, { type: file.type });
+      const imageFile = pageWindow
+        ? new pageWindow.File(
+            new pageWindow.Array(blob),
+            file.name,
+            Object.assign(new pageWindow.Object(), { type: file.type }),
+          )
+        : new File([blob], file.name, { type: file.type });
       logger.debug(`文件: ${imageFile.name} ${imageFile.type} ${imageFile.size}`);
       dataTransfer.items.add(imageFile);
     }
 
     if (dataTransfer.files.length > 0) {
-      fileInput.files = dataTransfer.files;
-      fileInput.dispatchEvent(new Event("change", { bubbles: true }));
-      await new Promise((resolve) => setTimeout(resolve, 2000)); // 等待文件处理
+      await waitForUploadsToComplete(() => {
+        fileInput.files = dataTransfer.files;
+        fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+      });
       logger.debug("文件上传操作完成");
     } else {
       logger.error("没有成功添加任何文件");
@@ -162,8 +189,6 @@ export async function DynamicWeibo(data: SyncData) {
     // 处理图片上传
     if (images && images.length > 0) {
       await uploadFiles();
-      await waitForElements('i[title="删除"]', images.length);
-      await waitForUploadsToComplete();
     }
 
     logger.debug("成功填入微博内容和图片");
@@ -185,5 +210,6 @@ export async function DynamicWeibo(data: SyncData) {
     }
   } catch (error) {
     logger.error("填入微博内容或上传图片时出错:", error);
+    throw error;
   }
 }

@@ -113,17 +113,20 @@ export class WorkspaceHost {
     await this.storage.load();
     if (this.smoke) {
       const fixture = await readFile(path.join(this.root, "workspace-fixture.html"), "utf8");
+      const thumbnail = await readFile(path.join(this.root, "icon.png"));
       const rednote = (await readFile(path.join(this.root, "fixture.html"), "utf8")).replace(
         "作品名称（给读者看到的图文名称）",
         "标题",
       );
-      this.platformSession("https://weibo.com").protocol.handle(
-        "https",
-        (request) =>
-          new Response(new URL(request.url).hostname === "creator.xiaohongshu.com" ? rednote : fixture, {
-            headers: { "Content-Type": "text/html; charset=utf-8" },
-          }),
-      );
+      this.platformSession("https://weibo.com").protocol.handle("https", (request) => {
+        const url = new URL(request.url);
+        if (url.pathname === "/pupu-test-image.png") {
+          return new Response(new Uint8Array(thumbnail), { headers: { "Content-Type": "image/png" } });
+        }
+        return new Response(url.hostname === "creator.xiaohongshu.com" ? rednote : fixture, {
+          headers: { "Content-Type": "text/html; charset=utf-8" },
+        });
+      });
     }
     for (const target of [
       session.defaultSession,

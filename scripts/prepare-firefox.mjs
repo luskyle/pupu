@@ -15,6 +15,7 @@ if (
 }
 
 manifest.permissions = manifest.permissions.filter((permission) => !["background", "sidePanel", "tabGroups"].includes(permission));
+manifest.permissions = [...new Set([...manifest.permissions, "webRequest", "webRequestBlocking"])];
 manifest.sidebar_action.open_at_install = false;
 manifest.content_security_policy = {
   ...manifest.content_security_policy,

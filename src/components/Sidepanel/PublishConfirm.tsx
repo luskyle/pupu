@@ -5,6 +5,7 @@ import PlatformCheckbox from "~components/Sync/PlatformCheckbox";
 import { type PlatformInfo, type SyncData, getPlatformInfos, getTypePriorityPlatformKeys } from "~sync/common";
 import { processContentForPublish } from "~sync/publish-process";
 import { logger } from "~utils/logger";
+import { requestPublishWorkflow } from "~utils/publish-workflow";
 
 export type PublishType = "DYNAMIC" | "VIDEO" | "ARTICLE";
 
@@ -44,6 +45,8 @@ export default function PublishConfirm({ type, data, onDone }: PublishConfirmPro
   const [platforms, setPlatforms] = useState<PlatformInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [publishing, setPublishing] = useState(false);
+  const desktop = process.env.PUPU_DESKTOP === "true";
+  const [workflowReady, setWorkflowReady] = useState(desktop);
   // 发布失败原因：就地展示并允许重试，而不是关掉界面让用户以为发完了
   const [error, setError] = useState<string | null>(null);
 
@@ -54,16 +57,30 @@ export default function PublishConfirm({ type, data, onDone }: PublishConfirmPro
       try {
         const infos = await getPlatformInfos(type);
         if (alive) setPlatforms(infos);
+        if (!desktop) {
+          const response = await requestPublishWorkflow("read");
+          if (!response.workflow?.configured || response.workflow.type !== type)
+            throw new Error("请先在扩展首页选择平台并完成登录配置");
+          if (alive) {
+            setSelected(response.workflow.platformNames.filter((name) => infos.some((info) => info.name === name)));
+            setWorkflowReady(true);
+          }
+          return;
+        }
+        try {
+          const saved = JSON.parse(localStorage.getItem(PLATFORM_STORAGE_KEY[type]) || "[]");
+          if (alive) {
+            setSelected(Array.isArray(saved) ? saved.filter((name) => infos.some((info) => info.name === name)) : []);
+          }
+        } catch (error) {
+          logger.error("加载已保存的平台选择失败:", error);
+        }
       } catch (error) {
         logger.error("加载平台信息失败:", error);
+        if (alive) setError(error instanceof Error ? error.message : String(error));
+      } finally {
+        if (alive) setLoading(false);
       }
-      try {
-        const saved = JSON.parse(localStorage.getItem(PLATFORM_STORAGE_KEY[type]) || "[]");
-        if (alive) setSelected(Array.isArray(saved) ? saved : []);
-      } catch {
-        // 忽略解析错误
-      }
-      if (alive) setLoading(false);
     };
     init();
     return () => {
@@ -84,6 +101,7 @@ export default function PublishConfirm({ type, data, onDone }: PublishConfirmPro
     setPublishing(true);
     setError(null);
     try {
+      if (!workflowReady) throw new Error("请先完成首页的平台选择和登录配置");
       localStorage.setItem(PLATFORM_STORAGE_KEY[type], JSON.stringify(selected));
       const platformList = selected.map((name) => {
         const info = platforms.find((p) => p.name === name);
@@ -128,8 +146,9 @@ export default function PublishConfirm({ type, data, onDone }: PublishConfirmPro
 
   // 常用平台 + 其它平台分组（用户指定常用平台优先展示，其余平台统一归入「其它」）
   const priorityKeys = getTypePriorityPlatformKeys(type);
-  const priorityPlatforms = platforms.filter((p) => priorityKeys.includes(p.accountKey));
-  const otherPlatforms = platforms.filter((p) => !priorityKeys.includes(p.accountKey));
+  const configuredPlatforms = desktop ? platforms : platforms.filter((platform) => selected.includes(platform.name));
+  const priorityPlatforms = configuredPlatforms.filter((p) => priorityKeys.includes(p.accountKey));
+  const otherPlatforms = configuredPlatforms.filter((p) => !priorityKeys.includes(p.accountKey));
 
   // 标题：发布 xxx 到平台（如 发布动态到平台 / 发布视频到平台 / 发布文章到平台）
   const typeName = chrome.i18n.getMessage(TYPE_NAME_KEY[type]) || type.toLowerCase();
@@ -143,7 +162,7 @@ export default function PublishConfirm({ type, data, onDone }: PublishConfirmPro
           platformInfo={platform}
           isSelected={selected.includes(platform.name)}
           onChange={(_, isSelected) => handleChange(platform.name, isSelected)}
-          isDisabled={publishing}
+          isDisabled={publishing || !desktop}
         />
       ))}
     </div>
@@ -156,6 +175,11 @@ export default function PublishConfirm({ type, data, onDone }: PublishConfirmPro
           <h3 className="text-lg font-semibold">{publishTitle}</h3>
         </CardHeader>
         <CardBody>
+          {!desktop && (
+            <p className="mb-3 text-sm text-default-500">
+              发布平台已在首页确定；如需调整，请返回首页重新选择并验证登录。
+            </p>
+          )}
           {loading ? (
             <div className="flex justify-center py-8">
               <Spinner size="sm" />
@@ -207,7 +231,7 @@ export default function PublishConfirm({ type, data, onDone }: PublishConfirmPro
           </Button>
           <Button
             color="primary"
-            isDisabled={selected.length === 0 || publishing}
+            isDisabled={selected.length === 0 || publishing || !workflowReady}
             isLoading={publishing}
             onPress={handleConfirm}>
             {chrome.i18n.getMessage("optionsPublishConfirm")}

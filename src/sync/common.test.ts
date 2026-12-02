@@ -60,10 +60,90 @@ function mockBrowser(
     ...(options.grouping === false ? {} : { tabGroups: { update: updateGroup } }),
     scripting: { executeScript: execute },
   });
-  return { execute, get, group, listeners, updateGroup };
+  return { create, execute, get, group, listeners, updateGroup };
 }
 
+describe("dynamic platforms", () => {
+  it("only exposes the retained dynamic platforms without removing other publishing types", async () => {
+    mockBrowser();
+    const { getPlatformInfos, getRawPlatformInfo } = await import("./common");
+    const platforms = await getPlatformInfos("DYNAMIC");
+    expect(platforms.map((platform) => platform.name)).toEqual([
+      "DYNAMIC_WEIBO",
+      "DYNAMIC_REDNOTE",
+      "DYNAMIC_ZHIHU",
+      "DYNAMIC_X",
+      "DYNAMIC_FACEBOOK",
+    ]);
+    expect(getRawPlatformInfo("DYNAMIC_DOUYIN")).toBeFalsy();
+    expect(getRawPlatformInfo("VIDEO_DOUYIN")).toBeTruthy();
+    expect(getRawPlatformInfo("ARTICLE_WEIXIN")).toBeTruthy();
+  });
+
+  it("rejects removed platforms before opening any tabs, even with a custom URL", async () => {
+    const { create } = mockBrowser();
+    const { createTabsForPlatforms } = await import("./common");
+    await expect(
+      createTabsForPlatforms({
+        platforms: [
+          { name: "DYNAMIC_WEIBO" },
+          { name: "DYNAMIC_WEBHOOK", extraConfig: { customInjectUrls: ["https://example.com/"] } },
+        ],
+        isAutoPublish: false,
+        data: { title: "", content: "", images: [], videos: [] },
+      }),
+    ).rejects.toThrow("未找到平台适配器：DYNAMIC_WEBHOOK");
+    expect(create).not.toHaveBeenCalled();
+  });
+});
+
 describe("platform tab creation", () => {
+  it.each([false, true])(
+    "keeps Weibo image injection pending beyond the outer deadline (Firefox: %s)",
+    async (firefox) => {
+      vi.useFakeTimers();
+      const { execute } = mockBrowser({ firefox });
+      const { injectScriptsToTabs } = await import("./common");
+      let complete: (value: Array<{ result: undefined }>) => void = () => {};
+      const injection = new Promise<Array<{ result: undefined }>>((resolve) => {
+        complete = resolve;
+      });
+      execute.mockImplementation(async (details) => (details.files ? [{ result: undefined }] : injection));
+      let finished = false;
+      const pending = injectScriptsToTabs([{ tab: testTab, platformInfo: { name: "DYNAMIC_WEIBO" } }], {
+        platforms: [],
+        isAutoPublish: false,
+        data: {
+          title: "",
+          content: "",
+          images: [{ name: "slow.png", url: "blob:slow", type: "image/png" }],
+          videos: [],
+        },
+      }).then((outcomes) => {
+        finished = true;
+        return outcomes;
+      });
+      await vi.advanceTimersByTimeAsync(180_000);
+      expect(finished).toBe(false);
+      complete([{ result: undefined }]);
+      expect((await pending)[0].status).toBe("filled");
+    },
+  );
+
+  it("preserves the outer deadline for other platforms", async () => {
+    vi.useFakeTimers();
+    const { execute } = mockBrowser();
+    const { injectScriptsToTabs } = await import("./common");
+    execute.mockImplementation(() => new Promise(() => {}));
+    const pending = injectScriptsToTabs([{ tab: testTab, platformInfo: { name: "DYNAMIC_X" } }], {
+      platforms: [],
+      isAutoPublish: false,
+      data: { title: "", content: "", images: [], videos: [] },
+    });
+    await vi.advanceTimersByTimeAsync(65_000);
+    expect((await pending)[0]).toMatchObject({ status: "unconfirmed", error: "填充超过 60 秒仍未返回" });
+  });
+
   it("registers and injects every custom URL instead of silently creating unused tabs", async () => {
     vi.useFakeTimers();
     const { execute, group, updateGroup } = mockBrowser();

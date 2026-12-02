@@ -1,6 +1,7 @@
 import { type InjectOutcome, type SyncData, type SyncDataPlatform, injectScriptsToTabs } from "~sync/common";
 import { logger } from "~utils/logger";
 import { type PublishTabResult, publishBadgeText, summarizePublishResults } from "~utils/publish-result";
+import { assertPublishWorkflow } from "./publish-workflow";
 
 // Tab Manager || 标签页管理 || START
 export interface TabManagerTab {
@@ -130,6 +131,7 @@ const reinjectPublishTab = async (tabId: number) => {
 
   setPublishTabResult(tabId, { status: "pending", at: Date.now() });
   try {
+    await assertPublishWorkflow(group.syncData.platforms.map((platform) => platform.name));
     // 重新加载页面再注入，避免在「已经填过一半」的页面上重复填充
     await chrome.tabs.update(tabId, { url: tabInfo.platformInfo.injectUrl || tabInfo.tab.url, active: true });
     const [outcome] = await injectScriptsToTabs(
