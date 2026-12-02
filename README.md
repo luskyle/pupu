@@ -16,6 +16,12 @@
    **官网 / 文档**：<https://luskyle.github.io/pupu/> · 📦 **下载**：<https://github.com/luskyle/pupu/releases/latest>
 </div>
 
+## 运行演示
+
+![动态、视频和文章发布流程演示](assets/publish-demo.gif)
+
+演示使用模拟登录，仅展示到编辑页面，不会发布内容。
+
 ## ✨ 特性
 
 - 🌗 **暗 / 亮主题切换**：默认暗色主题，顶栏一键切换浅色 / 暗色
