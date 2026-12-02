@@ -146,7 +146,7 @@ Firefox 使用浏览器原生侧边栏；由于浏览器的限制，空闲侧边
 Linux x64 用户可直接从 [Releases](https://github.com/luskyle/pupu/releases/latest) 下载
 `pupu-desktop-v<version>-linux-x64.tar.gz`，解压完整目录后运行 `pupu-linux-x64/pupu`。
 Ollama 和模型需要单独安装，不包含在归档内。Windows/macOS 尚未提供发行包。
-本次版本详情见 [v0.3.1 更新说明](docs/releases/v0.3.1.md)。
+本次版本详情见 [v0.3.2 更新说明](docs/releases/v0.3.2.md)。
 
 #### 原小红书 Agent 试点（`--agent`）
 

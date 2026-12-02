@@ -267,24 +267,23 @@ export async function VideoRednote(data: SyncData) {
       const button = Array.from(document.querySelectorAll("button")).find(match) as HTMLElement | undefined;
       if (!button || isDisabled(button)) return false;
       button.click();
-      button.dispatchEvent(new Event("click", { bubbles: true }));
       return true;
     };
 
     // 请求 MAIN world 捕获脚本点击 closed shadow DOM 内的发布按钮
     const requestMainWorldClick = (): Promise<boolean> =>
-      new Promise<boolean>((resolve) => {
+      new Promise<boolean>((resolve, reject) => {
         const requestId = `xhs_pub_${Date.now()}_${Math.random()}`;
         const timer = setTimeout(() => {
           window.removeEventListener("message", handler);
-          resolve(false);
+          reject(new Error("发布请求未得到响应，请先在平台确认是否已发布，勿重复提交"));
         }, 3000);
         function handler(event: MessageEvent) {
-          const data = event.data as { type?: string; requestId?: string; found?: boolean } | null;
+          const data = event.data as { type?: string; requestId?: string; clicked?: boolean } | null;
           if (!data || data.type !== "XHS_CLICK_PUBLISH_RESULT" || data.requestId !== requestId) return;
           clearTimeout(timer);
           window.removeEventListener("message", handler);
-          resolve(Boolean(data.found));
+          resolve(Boolean(data.clicked));
         }
         window.addEventListener("message", handler);
         window.postMessage({ type: "XHS_CLICK_PUBLISH", requestId }, "*");

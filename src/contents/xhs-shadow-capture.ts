@@ -71,12 +71,10 @@ if (typeof window !== "undefined" && !window.__xhsShadowRoots) {
     const isDisabled =
       (button as HTMLButtonElement).disabled === true || button.getAttribute("aria-disabled") === "true";
     if (isDisabled) return { found: true, clicked: false, disabled: true };
-    // 组合多种事件，提升对富组件的触发率
     button.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true }));
     button.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
     button.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true }));
     button.click();
-    button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     return { found: true, clicked: true, disabled: false };
   };
 
@@ -98,8 +96,7 @@ if (typeof window !== "undefined" && !window.__xhsShadowRoots) {
           })()}`
         : `shadowRoots=${registry.size}`,
     );
-    // found 用 result.found（找到按钮即算处理，宽松重试；保留日志便于排查）
-    window.postMessage({ type: "XHS_CLICK_PUBLISH_RESULT", requestId: data.requestId, found: result.found }, "*");
+    window.postMessage({ type: "XHS_CLICK_PUBLISH_RESULT", requestId: data.requestId, ...result }, "*");
   });
 
   // ---- 填充标题/正文（遍历 light DOM + 所有 closed shadow root）----
@@ -205,31 +202,56 @@ if (typeof window !== "undefined" && !window.__xhsShadowRoots) {
     window.postMessage({ type: "XHS_FILL_EDITOR_RESULT", requestId: data.requestId, ...result }, "*");
   });
 
-  // ---- 检测图片上传是否完成（与发布按钮完全解耦）----
-  // 遍历所有 root（含 closed shadow DOM）：无"上传中"指示（loading/进度/百分比），
-  // 且已出现就绪的图片缩略图 = 上传完成。不依赖发布按钮，避免影响发布按钮点击。
-  const isUploadDone = (): boolean => {
-    for (const root of collectRoots()) {
-      const uploading = root.querySelector(
-        '[class*="uploading" i], [class*="upload-progress"], [class*="UploadProgress"], [class*="loading" i], [class*="Loading"], [class*="percent" i]',
-      );
-      if (uploading) return false;
-    }
-    for (const root of collectRoots()) {
-      for (const img of Array.from(root.querySelectorAll<HTMLImageElement>("img"))) {
-        if (img.naturalWidth > 0 && img.getBoundingClientRect().width > 30) {
-          return true;
+  window.addEventListener("message", (event: MessageEvent) => {
+    const data = event.data as {
+      type?: string;
+      requestId?: string;
+      files?: { name: string; type: string; bytes: ArrayBuffer }[];
+    } | null;
+    if (!data || data.type !== "XHS_UPLOAD_IMAGES" || typeof data.requestId !== "string") return;
+    try {
+      const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+      if (!input || !Array.isArray(data.files) || data.files.length === 0) throw new Error("未找到图片或上传入口");
+      const transfer = new DataTransfer();
+      for (const file of data.files) {
+        if (typeof file.name !== "string" || typeof file.type !== "string" || !(file.bytes instanceof ArrayBuffer)) {
+          throw new Error("图片文件数据无效");
         }
+        transfer.items.add(new File([file.bytes], file.name, { type: file.type }));
       }
+      input.files = transfer.files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      window.postMessage({ type: "XHS_UPLOAD_IMAGES_RESULT", requestId: data.requestId, ok: true }, "*");
+    } catch (error) {
+      window.postMessage(
+        {
+          type: "XHS_UPLOAD_IMAGES_RESULT",
+          requestId: data.requestId,
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        },
+        "*",
+      );
     }
-    return false;
-  };
+  });
 
   window.addEventListener("message", (event: MessageEvent) => {
-    const data = event.data as { type?: string; requestId?: string } | null;
+    const data = event.data as { type?: string; requestId?: string; expectedCount?: number } | null;
     if (!data || data.type !== "XHS_IS_UPLOAD_DONE" || typeof data.requestId !== "string") {
       return;
     }
-    window.postMessage({ type: "XHS_IS_UPLOAD_DONE_RESULT", requestId: data.requestId, done: isUploadDone() }, "*");
+    const images = collectRoots().flatMap((root) => Array.from(root.querySelectorAll(".img-container")));
+    const failed = images.some((image) => image.querySelector(".mask.failed"));
+    const done =
+      Number.isInteger(data.expectedCount) &&
+      (data.expectedCount ?? 0) > 0 &&
+      images.length === data.expectedCount &&
+      images.every(
+        (image) =>
+          image.querySelector("img.preview") &&
+          image.querySelector(".edit-btn") &&
+          !image.querySelector(".prerender, .uploading, .failed"),
+      );
+    window.postMessage({ type: "XHS_IS_UPLOAD_DONE_RESULT", requestId: data.requestId, done, failed }, "*");
   });
 }

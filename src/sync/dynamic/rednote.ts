@@ -1,4 +1,5 @@
 import { fillTitleWithAgent } from "~agent/title";
+import { isFirefox } from "~utils/browser";
 import { fetchFirefoxMedia } from "~utils/firefox-media";
 import { logger } from "~utils/logger";
 import { buildXhsContent, pickXhsTitle } from "~utils/rednote-text";
@@ -61,24 +62,44 @@ export async function DynamicRednote(
     }
 
     const dataTransfer = new DataTransfer();
+    const pageFiles: { name: string; type: string; bytes: ArrayBuffer }[] = [];
 
     for (const fileInfo of images) {
       checkStopped();
-      try {
-        const response = await fetchFirefoxMedia(fileInfo.url, { signal });
-        if (!response.ok) {
-          throw new Error(`HTTP 错误! 状态: ${response.status}`);
-        }
-        const blob = await response.blob();
-        const file = new File([blob], fileInfo.name, { type: fileInfo.type });
-        dataTransfer.items.add(file);
-      } catch (error) {
-        if (agentEnabled || signal?.aborted) throw error;
-        logger.error(`上传图片 ${fileInfo.url} 失败:`, error);
+      const response = await fetchFirefoxMedia(fileInfo.url, { signal });
+      if (!response.ok) {
+        throw new Error(`下载图片失败: HTTP ${response.status}`);
+      }
+      const blob = await response.blob();
+      if (isFirefox()) {
+        pageFiles.push({ name: fileInfo.name, type: fileInfo.type, bytes: await blob.arrayBuffer() });
+      } else {
+        dataTransfer.items.add(new File([blob], fileInfo.name, { type: fileInfo.type }));
       }
     }
 
-    if (dataTransfer.files.length > 0) {
+    if (pageFiles.length > 0) {
+      await new Promise<void>((resolve, reject) => {
+        const requestId = `xhs_upload_${Date.now()}_${Math.random()}`;
+        const timer = setTimeout(() => {
+          window.removeEventListener("message", handler);
+          reject(new Error("无法在小红书页面创建图片文件，请手动检查"));
+        }, 5000);
+        function handler(event: MessageEvent) {
+          const result = event.data as { type?: string; requestId?: string; ok?: boolean; error?: string } | null;
+          if (!result || result.type !== "XHS_UPLOAD_IMAGES_RESULT" || result.requestId !== requestId) return;
+          clearTimeout(timer);
+          window.removeEventListener("message", handler);
+          if (result.ok) resolve();
+          else reject(new Error(result.error || "小红书图片文件创建失败"));
+        }
+        window.addEventListener("message", handler);
+        checkStopped();
+        window.postMessage({ type: "XHS_UPLOAD_IMAGES", requestId, files: pageFiles }, "*");
+      });
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      logger.debug("文件上传操作完成");
+    } else if (dataTransfer.files.length > 0) {
       checkStopped();
       fileInput.files = dataTransfer.files;
       fileInput.dispatchEvent(new Event("change", { bubbles: true }));
@@ -89,41 +110,37 @@ export async function DynamicRednote(
     }
   }
 
-  // 辅助函数：等待所有图片上传完成
-  // 不靠固定时长/图片计数猜测，而是轮询 MAIN world 的"发布按钮是否可用"：
-  // 小红书上传播完前「发布」按钮是禁用的，按钮可点即代表所有素材已就绪。
   async function waitForImagesUploaded(timeout = 120000): Promise<void> {
-    // 轮询 MAIN world 检测图片上传状态（XHS_IS_UPLOAD_DONE），与发布按钮完全解耦，
-    // 避免影响发布按钮点击；状态驱动，不靠固定时长/计数猜测。
-    const requestUploadDone = (): Promise<boolean> =>
+    const requestUploadDone = (): Promise<{ done: boolean; failed: boolean }> =>
       new Promise((resolve) => {
         const requestId = `xhs_updone_${Date.now()}_${Math.random()}`;
         const timer = setTimeout(() => {
           window.removeEventListener("message", handler);
-          resolve(false);
+          resolve({ done: false, failed: false });
         }, 3000);
         function handler(event: MessageEvent) {
-          const d = event.data as { type?: string; requestId?: string; done?: boolean } | null;
+          const d = event.data as { type?: string; requestId?: string; done?: boolean; failed?: boolean } | null;
           if (!d || d.type !== "XHS_IS_UPLOAD_DONE_RESULT" || d.requestId !== requestId) return;
           clearTimeout(timer);
           window.removeEventListener("message", handler);
-          resolve(Boolean(d.done));
+          resolve({ done: Boolean(d.done), failed: Boolean(d.failed) });
         }
         window.addEventListener("message", handler);
-        window.postMessage({ type: "XHS_IS_UPLOAD_DONE", requestId }, "*");
+        window.postMessage({ type: "XHS_IS_UPLOAD_DONE", requestId, expectedCount: images.length }, "*");
       });
 
     const startTime = Date.now();
     while (Date.now() - startTime < timeout) {
       checkStopped();
-      if (await requestUploadDone()) {
+      const state = await requestUploadDone();
+      if (state.failed) throw new Error("小红书图片上传失败，请在平台检查素材后手动继续");
+      if (state.done) {
         logger.debug("所有图片上传已完成");
         return;
       }
       await new Promise((resolve) => setTimeout(resolve, 1000));
     }
-    if (agentEnabled) throw new Error("图片上传完成状态未确认，请在平台检查素材后手动继续");
-    logger.warn("等待小红书图片上传完成超时，继续执行");
+    throw new Error("图片上传完成状态未确认，请在平台检查素材后手动继续");
   }
 
   if (images && images.length > 0) {
@@ -143,9 +160,10 @@ export async function DynamicRednote(
     }
 
     checkStopped();
-    uploadButton.click();
-    uploadButton.dispatchEvent(new Event("click", { bubbles: true }));
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    if (!uploadButton.closest(".creator-tab.active")) {
+      uploadButton.click();
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
 
     // 上传文件
     onStage?.("正在上传素材");
@@ -305,16 +323,16 @@ export async function DynamicRednote(
     if (agentEnabled && titleText) {
       onStage?.("正在定位标题并回读核验（必要时调用本地模型）");
       await fillTitleWithAgent(titleText, signal || new AbortController().signal);
-    } else if (!agentEnabled && !fillResult.titleFilled) {
+    } else if (!agentEnabled && titleText && !fillResult.titleFilled) {
       const titleEl = await waitForTitle();
       if (titleEl) {
         setEditableText(titleEl, titleText);
         logger.debug("已填写标题(light):", titleText);
       } else {
-        logger.warn("未找到标题输入框，跳过填写标题");
+        throw new Error("未找到标题输入框，请在平台检查后手动继续");
       }
     }
-    if (!fillResult.contentFilled) {
+    if (contentText && !fillResult.contentFilled) {
       checkStopped();
       const contentCandidates = Array.from(
         document.querySelectorAll<HTMLElement>('[contenteditable="true"], [contenteditable="plaintext-only"]'),
@@ -325,8 +343,7 @@ export async function DynamicRednote(
         setEditableText(contentEditor, contentText);
         logger.debug("设置内容(light):", content);
       } else {
-        if (agentEnabled) throw new Error("未找到正文编辑器，请手动检查");
-        logger.warn("未找到内容编辑器，跳过填写内容");
+        throw new Error("未找到正文编辑器，请手动检查");
       }
     }
 
@@ -354,24 +371,23 @@ export async function DynamicRednote(
         const button = Array.from(document.querySelectorAll("button")).find(match) as HTMLElement | undefined;
         if (!button || isDisabled(button)) return false;
         button.click();
-        button.dispatchEvent(new Event("click", { bubbles: true }));
         return true;
       };
 
       // 请求 MAIN world 捕获脚本点击 closed shadow DOM 内的发布按钮
       const requestMainWorldClick = (): Promise<boolean> =>
-        new Promise<boolean>((resolve) => {
+        new Promise<boolean>((resolve, reject) => {
           const requestId = `xhs_pub_${Date.now()}_${Math.random()}`;
           const timer = setTimeout(() => {
             window.removeEventListener("message", handler);
-            resolve(false);
+            reject(new Error("发布请求未得到响应，请先在平台确认是否已发布，勿重复提交"));
           }, 3000);
           function handler(event: MessageEvent) {
-            const data = event.data as { type?: string; requestId?: string; found?: boolean } | null;
+            const data = event.data as { type?: string; requestId?: string; clicked?: boolean } | null;
             if (!data || data.type !== "XHS_CLICK_PUBLISH_RESULT" || data.requestId !== requestId) return;
             clearTimeout(timer);
             window.removeEventListener("message", handler);
-            resolve(Boolean(data.found));
+            resolve(Boolean(data.clicked));
           }
           window.addEventListener("message", handler);
           window.postMessage({ type: "XHS_CLICK_PUBLISH", requestId }, "*");
@@ -396,9 +412,8 @@ export async function DynamicRednote(
       if (published) {
         logger.debug("点击发布按钮");
         await new Promise((resolve) => setTimeout(resolve, 10000));
-        window.location.href = "https://creator.xiaohongshu.com/new/note-manager";
       } else {
-        logger.error("[小红书图文] 未找到可用的发布按钮，跳过自动发布");
+        throw new Error("未找到可用的发布按钮，请在平台检查后手动继续");
       }
     }
   } else {
