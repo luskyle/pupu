@@ -128,7 +128,7 @@ export async function verifyWorkspace(workspace: WorkspaceHost) {
     canvas.getContext('2d').fillRect(0,0,32,32);
     const image = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
     const imageURL = URL.createObjectURL(image);
-    const platforms = ['DYNAMIC_WEIBO', 'ARTICLE_XUEQIU'].map(name => ({name}));
+    const platforms = ['DYNAMIC_WEIBO', 'ARTICLE_ZSXQ'].map(name => ({name}));
     const response = await chrome.runtime.sendMessage({
       action:'PUPU_EXTENSION_PUBLISH_NOW',
       data: {
@@ -156,7 +156,7 @@ export async function verifyWorkspace(workspace: WorkspaceHost) {
     isolated: typeof require === 'undefined' && typeof window.pupuWorkspace === 'undefined'
   })`);
   const article = await tabs[1].view.webContents.executeJavaScript(`({
-    title:document.querySelector('textarea[placeholder="请输入标题"]').value,
+    title:document.querySelector('input[placeholder="请在这里输入标题"]').value,
     content:document.querySelector('.ProseMirror').textContent,
     state:window.fixtureState
   })`);

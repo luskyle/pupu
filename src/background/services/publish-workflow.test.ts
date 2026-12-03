@@ -49,6 +49,7 @@ beforeEach(() => {
       platform("DYNAMIC_WEIBO", "weibo"),
       platform("VIDEO_WEIBO", "weibo", "VIDEO"),
       platform("VIDEO_BILIBILI", "bilibili", "VIDEO"),
+      platform("ARTICLE_WEIXIN", "weixin", "ARTICLE"),
       platform("ARTICLE_WORDPRESS", "wordpress", "ARTICLE"),
     ]);
   mocks.account.mockReset();
@@ -71,6 +72,52 @@ afterEach(() => {
 });
 
 describe("guided publishing prerequisites", () => {
+  it("verifies the live WeChat public account session and rechecks it before publishing", async () => {
+    await selectPublishPlatforms("ARTICLE", ["ARTICLE_WEIXIN"]);
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('<script>window.wx.commonData = {data:{t: "12345"}};</script>'))
+      .mockResolvedValueOnce(new Response('<script>window.wx.commonData = {data:{t: "" || ""}};</script>'));
+    vi.stubGlobal("fetch", fetch);
+    expect((await configurePublishWorkflow()).logins[0]).toMatchObject({
+      status: "authenticated",
+      qrSupported: false,
+    });
+    await expect(assertPublishWorkflow(["ARTICLE_WEIXIN"])).rejects.toThrow("登录已失效");
+    expect((await readPublishWorkflow())?.configured).toBe(false);
+    expect(fetch).toHaveBeenCalledWith(
+      "https://mp.weixin.qq.com/",
+      expect.objectContaining({ credentials: "include", cache: "no-store" }),
+    );
+    expect(fetch.mock.calls[0][1]).not.toHaveProperty("headers");
+  });
+
+  it("rejects unrecognized, malformed, redirected and failed WeChat login checks", async () => {
+    const redirected = new Response('<script>window.wx.commonData = {data:{t: "12345"}};</script>');
+    Object.defineProperty(redirected, "url", { value: "https://other.example/" });
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(new Response("unexpected page"))
+        .mockResolvedValueOnce(new Response('<script>window.wx.commonData = {data:{t: "bad"}};</script>'))
+        .mockResolvedValueOnce(redirected)
+        .mockResolvedValueOnce(new Response("", { status: 500 })),
+    );
+    const weixin = platform("ARTICLE_WEIXIN", "weixin", "ARTICLE");
+    for (let i = 0; i < 4; i++) expect((await checkPlatformLogin(weixin)).status).toBe("error");
+  });
+
+  it("recognizes the existing WeChat adapter's fallback token format", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response('<script>var param = "&token=12345";</script>')),
+    );
+    await expect(checkPlatformLogin(platform("ARTICLE_WEIXIN", "weixin", "ARTICLE"))).resolves.toMatchObject({
+      status: "authenticated",
+    });
+  });
+
   it("checks rednote login without parsing unrelated JavaScript state", async () => {
     const html = `<script>window.__INITIAL_STATE__={
       "other":{"user":{"loggedIn":true,"userInfo":{"user_id":"wrong"}},"set":new Set([])},

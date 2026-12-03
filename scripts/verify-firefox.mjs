@@ -15,10 +15,14 @@ const output = resolve(root, "build/firefox-verification");
 const require = createRequire(import.meta.url);
 const webExt = resolve(dirname(require.resolve("web-ext")), "bin/web-ext.js");
 const firefox = process.env.FIREFOX_BINARY || "/usr/bin/firefox-nightly";
+const liveWeixin = process.argv.includes("--weixin-live");
 const report = { checks: [], consoleErrors: [], requests: [], cases: {} };
 let fixtureAuthenticated = false;
 let fixtureQrExpired = false;
 let fixtureBiliQrExpired = false;
+let weixinAuthenticated = false;
+let weixinUploadFailure = false;
+const weixinFixture = { uploads: [], drafts: [], crops: [] };
 await mkdir(output, { recursive: true });
 const manifest = JSON.parse(await readFile(resolve(root, "build/firefox-mv3-prod/manifest.json"), "utf8"));
 assert.equal(manifest.browser_specific_settings?.gecko?.id, "pupu@luskyle.github.io");
@@ -89,7 +93,34 @@ const server = createServer(async (request, response) => {
     const url = new URL(request.url, "http://localhost");
     const name = url.searchParams.get("case");
     const state = report.cases[name];
-    if (url.pathname === "/auth") {
+    if (url.pathname === "/weixin-auth") {
+      response.writeHead(200, { "Content-Type": "text/html", "Access-Control-Allow-Origin": "*" }).end(
+        `<script>window.wx.commonData = {data:{t:"${weixinAuthenticated ? "12345" : ""}",nick_name:"Fixture",ticket:"testticket",user_name:"testuser"}};</script>`,
+      );
+    } else if (url.pathname === "/weixin-upload") {
+      const form = await new Request(fixtureURL, { method: "POST", headers: request.headers, body: request, duplex: "half" }).formData();
+      const file = form.get("file");
+      weixinFixture.uploads.push({ size: file.size, hash: createHash("sha256").update(Buffer.from(await file.arrayBuffer())).digest("hex") });
+      response.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }).end(
+        JSON.stringify(weixinUploadFailure
+          ? { base_resp: { err_msg: "upload failed" } }
+          : { base_resp: { err_msg: "ok" }, content: "42", cdn_url: `${fixtureURL}/image.png` }),
+      );
+    } else if (url.pathname === "/weixin-crop") {
+      const form = await new Request(fixtureURL, { method: "POST", headers: request.headers, body: request, duplex: "half" }).formData();
+      weixinFixture.crops.push({ count: form.get("size_count"), imgurl: form.get("imgurl") });
+      response.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }).end(
+        JSON.stringify({ base_resp: { err_msg: "ok" }, result: Array.from({ length: 3 }, (_, i) => ({
+          cdnurl: `${fixtureURL}/image.png`, file_id: i + 1, height: 100, width: 100,
+        })) }),
+      );
+    } else if (url.pathname === "/weixin-create") {
+      const form = await new Request(fixtureURL, { method: "POST", headers: request.headers, body: request, duplex: "half" }).formData();
+      weixinFixture.drafts.push({ title: form.get("title0"), content: form.get("content0"), cover: form.get("cdn_url0") });
+      response.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" }).end(JSON.stringify({ appMsgId: "123" }));
+    } else if (url.pathname === "/weixin-editor") {
+      response.writeHead(200, { "Content-Type": "text/html", "Access-Control-Allow-Origin": "*" }).end("<!doctype html><title>WeChat fixture editor</title>");
+    } else if (url.pathname === "/auth") {
       response.writeHead(200, { "Content-Type": "text/html" }).end(
         `<script>window.$CONFIG={"uid":${fixtureAuthenticated ? "12345" : '""'}};</script>`,
       );
@@ -114,7 +145,7 @@ const server = createServer(async (request, response) => {
         code: 0, data: { code: fixtureBiliQrExpired ? 86038 : 86101 },
       }));
     } else if (url.pathname === "/image.png") {
-      response.writeHead(200, { "Content-Type": "image/png" }).end(image);
+      response.writeHead(200, { "Content-Type": "image/png", "Access-Control-Allow-Origin": "*" }).end(image);
     } else if (url.pathname === "/upload" && state) {
       const chunks = [];
       for await (const chunk of request) chunks.push(chunk);
@@ -157,7 +188,7 @@ let firefoxPid;
 const browser = spawn(process.execPath, [
   webExt, "run", "--source-dir", resolve(root, "build/firefox-mv3-prod"),
   "--firefox", firefox, "--no-reload", "--no-input", "--no-config-discovery",
-  "--args=-headless", `--args=--remote-debugging-port=${port}`, "--start-url=about:blank",
+  ...(liveWeixin ? [] : ["--args=-headless"]), `--args=--remote-debugging-port=${port}`, "--start-url=about:blank",
 ], { cwd: root, env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: "1" }, stdio: ["ignore", "pipe", "pipe"] });
 browser.stdout.on("data", (chunk) => { browserLog += chunk; });
 browser.stderr.on("data", (chunk) => { browserLog += chunk; });
@@ -267,6 +298,173 @@ try {
   check("local account entry and legacy refresh action are removed");
   check("real Firefox loaded the unmodified extension");
   check("home shows only the five retained dynamic platforms and no editor");
+  if (liveWeixin) {
+    await click(extensionContext, `[...document.querySelectorAll('[role="tab"]')].find(el=>el.textContent.trim()==='文章')`);
+    await until(() => evaluate(extensionContext, `return document.querySelectorAll('[data-workflow-step="platforms"] input[type="checkbox"]').length===9;`), "article platforms");
+    await click(extensionContext, `
+      [...document.querySelectorAll('[data-workflow-step="platforms"] img')]
+        .find(img=>img.alt===chrome.i18n.getMessage("platformWeixin"))
+        .closest('div.flex.items-center.p-2').querySelector('input[type="checkbox"]')
+    `);
+    await click(extensionContext, `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('下一步：登录配置'))`);
+    await until(() => evaluate(extensionContext, `return !!document.querySelector('[data-workflow-step="login"]');`), "WeChat login screen");
+    await evaluate(extensionContext, `await chrome.tabs.create({url:'https://mp.weixin.qq.com/',active:true}); return true;`);
+    console.log("WAITING_WEIXIN_LOGIN: 请在新打开的 Firefox 测试窗口中扫码登录公众号。");
+    await until(() => evaluate(extensionContext, `
+      return [...document.querySelectorAll('button')].some(b=>b.textContent.includes('下一步：编辑发布')&&!b.disabled);
+    `), "live WeChat login", 900_000);
+    console.log("WEIXIN_LOGIN_VERIFIED");
+    await click(extensionContext, `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('下一步：编辑发布'))`);
+    await until(() => evaluate(extensionContext, `return !!document.querySelector('[data-publish-type="article"] input[accept*=".md"]');`), "article editor");
+    await evaluate(extensionContext, `
+      const root=document.querySelector('[data-publish-type="article"]');
+      const md=new DataTransfer();
+      md.items.add(new File([${JSON.stringify(`# pupu Firefox 自动化测试草稿（可删除）\n\n这是一篇自动化测试草稿，不会公开发表。\n\n![测试图片](${fixtureURL}/image.png)`)}], 'test.md', {type:'text/markdown'}));
+      const input=root.querySelector('input[accept*=".md"]');
+      input.files=md.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+      const bytes=Uint8Array.from(atob(${JSON.stringify(image.toString("base64"))}),ch=>ch.charCodeAt(0));
+      const cover=new DataTransfer();cover.items.add(new File([bytes],'cover.png',{type:'image/png'}));
+      const coverInput=root.querySelector('input[accept="image/*"]');
+      coverInput.files=cover.files;coverInput.dispatchEvent(new Event('change',{bubbles:true}));
+      return true;
+    `);
+    await until(() => evaluate(extensionContext, `return document.querySelector('[data-publish-type="article"] .md-preview')?.textContent.includes('这是一篇自动化测试草稿');`), "article preview");
+    await click(extensionContext, buttonByMessage("optionsSyncArticle"));
+    await until(() => evaluate(extensionContext, `return !!(await chrome.storage.local.get("pendingPublishData")).pendingPublishData;`), "article publish data");
+    await evaluate(extensionContext, `await chrome.tabs.create({url:chrome.runtime.getURL("sidepanel.html"),active:true}); return true;`);
+    panelContext = (await until(async () => {
+      const tree = await command("browsingContext.getTree");
+      return tree.contexts.find((context) => context.url === `${origin}/sidepanel.html`);
+    }, "article confirmation")).context;
+    await until(() => evaluate(panelContext, `return !!${buttonByMessage("optionsPublishConfirm")} && !${buttonByMessage("optionsPublishConfirm")}.disabled;`), "article confirmation ready");
+    await click(panelContext, buttonByMessage("optionsPublishConfirm"));
+    const groups = await until(async () => {
+      const tasks = await evaluate(extensionContext, `return await chrome.runtime.sendMessage({type:"PUPU_EXTENSION_TABS_MANAGER_REQUEST_TABS"});`);
+      return tasks?.some(group=>group.tabs.some(item=>item.result?.status && item.result.status!=='pending')) && tasks;
+    }, "live WeChat draft result", 120_000);
+    const outcome = groups[0].tabs[0].result;
+    if (outcome.status !== "filled") throw new Error(`公众号填充未完成：${outcome.status} ${outcome.error || ""}`);
+    const edit = await until(async () => {
+      const tree = await command("browsingContext.getTree");
+      return tree.contexts.find(context => {
+        const url = new URL(context.url);
+        return url.hostname === "mp.weixin.qq.com" && url.pathname === "/cgi-bin/appmsg" && url.searchParams.get("action") === "edit";
+      });
+    }, "live WeChat draft editor", 60_000);
+    const content = await until(() => evaluate(edit.context, `
+      const body=[...document.querySelectorAll('[contenteditable=true]')].find(el=>el.textContent?.includes('这是一篇自动化测试草稿'));
+      const cover=document.querySelector('.js_cover_preview_new');
+      const style=cover && getComputedStyle(cover);
+      if (!body || !document.body.innerText.includes('pupu Firefox 自动化测试草稿（可删除）')) return null;
+      const image=[...body.querySelectorAll('img')].some(img=>img.complete&&img.naturalWidth>0);
+      const hasCover=!!style&&style.display!=='none'&&style.backgroundImage.includes('mmbiz');
+      return image && hasCover ? {text:true,image,cover:hasCover} : null;
+    `), "live draft content and cover", 60_000);
+    assert.deepEqual(content, { text: true, image: true, cover: true });
+    check("real Firefox extension: login, article, image uploads and WeChat draft");
+    report.success = true;
+  } else if (process.argv.includes("--weixin")) {
+    await evaluate(extensionContext, `
+      const bg = await browser.runtime.getBackgroundPage();
+      const originalFetch = bg.fetch.bind(bg);
+      bg.fetch = async (input, init) => {
+        if (String(input) !== 'https://mp.weixin.qq.com/') return originalFetch(input, init);
+        const response = await originalFetch(${JSON.stringify(`${fixtureURL}/weixin-auth`)});
+        return new bg.Response(await response.text(), {status:response.status});
+      };
+      chrome.webRequest.onBeforeRequest.addListener(details => {
+        const url = new URL(details.url);
+        if (url.hostname !== 'mp.weixin.qq.com') return;
+        const paths = {'/':'/weixin-auth','/cgi-bin/filetransfer':'/weixin-upload',
+          '/cgi-bin/cropimage':'/weixin-crop','/cgi-bin/operate_appmsg':'/weixin-create',
+          '/cgi-bin/appmsg':'/weixin-editor'};
+        if (paths[url.pathname]) return {redirectUrl:${JSON.stringify(fixtureURL)} + paths[url.pathname]};
+      }, {urls:['https://mp.weixin.qq.com/*']}, ['blocking']);
+      return true;
+    `);
+    await click(extensionContext, `[...document.querySelectorAll('[role="tab"]')].find(el=>el.textContent.trim()==='文章')`);
+    await until(() => evaluate(extensionContext, `return document.querySelectorAll('[data-workflow-step="platforms"] input[type="checkbox"]').length===9;`), "nine article platforms");
+    await click(extensionContext, `
+      [...document.querySelectorAll('[data-workflow-step="platforms"] img')]
+        .find(img=>img.alt===chrome.i18n.getMessage("platformWeixin"))
+        .closest('div.flex.items-center.p-2').querySelector('input[type="checkbox"]')
+    `);
+    await click(extensionContext, `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('下一步：登录配置'))`);
+    await until(() => evaluate(extensionContext, `
+      const step=document.querySelector('[data-workflow-step="login"]');
+      return step?.textContent.includes('等待登录') && [...step.querySelectorAll('button')].some(b=>b.textContent.includes('下一步：编辑发布')&&b.disabled);
+    `), "WeChat anonymous login gate");
+    weixinAuthenticated = true;
+    await click(extensionContext, `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('重新检查登录状态'))`);
+    await until(() => evaluate(extensionContext, `return [...document.querySelectorAll('button')].some(b=>b.textContent.includes('下一步：编辑发布')&&!b.disabled);`), "WeChat authenticated login");
+    await click(extensionContext, `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('下一步：编辑发布'))`);
+    await until(() => evaluate(extensionContext, `return !!document.querySelector('[data-publish-type="article"] input[accept*=".md"]');`), "article editor");
+    await evaluate(extensionContext, `
+      await chrome.storage.local.set({pupu_extra_config:JSON.stringify({
+        ARTICLE_WEIXIN:{customInjectUrls:[${JSON.stringify(`${fixtureURL}/weixin-editor`)}]}
+      })});
+      const root=document.querySelector('[data-publish-type="article"]');
+      const md=new DataTransfer();
+      md.items.add(new File([${JSON.stringify(`# Firefox WeChat test\n\nFixture body.\n\n![fixture](${fixtureURL}/image.png)`)}], 'test.md', {type:'text/markdown'}));
+      const mdInput=root.querySelector('input[accept*=".md"]');
+      mdInput.files=md.files;mdInput.dispatchEvent(new Event('change',{bubbles:true}));
+      const bytes=Uint8Array.from(atob(${JSON.stringify(image.toString("base64"))}),ch=>ch.charCodeAt(0));
+      const cover=new DataTransfer();cover.items.add(new File([bytes],'cover.png',{type:'image/png'}));
+      const coverInput=root.querySelector('input[accept="image/*"]');
+      coverInput.files=cover.files;coverInput.dispatchEvent(new Event('change',{bubbles:true}));
+      return true;
+    `);
+    await until(() => evaluate(extensionContext, `return document.querySelector('[data-publish-type="article"] .md-preview')?.textContent.includes('Fixture body.');`), "article preview");
+    await click(extensionContext, buttonByMessage("optionsSyncArticle"));
+    const pending = await until(() => evaluate(extensionContext, `return (await chrome.storage.local.get("pendingPublishData")).pendingPublishData;`), "article publish data");
+    assert.equal(pending.data.data.title, "Firefox WeChat test");
+    assert.ok(pending.data.data.cover.url.startsWith(`blob:${origin}/`));
+    await evaluate(extensionContext, `await chrome.tabs.create({url:chrome.runtime.getURL("sidepanel.html")}); return true;`);
+    panelContext = (await until(async () => {
+      const tree = await command("browsingContext.getTree");
+      return tree.contexts.find((context) => context.url === `${origin}/sidepanel.html`);
+    }, "article confirmation")).context;
+    await until(() => evaluate(panelContext, `return !!${buttonByMessage("optionsPublishConfirm")} && !${buttonByMessage("optionsPublishConfirm")}.disabled;`), "article confirmation ready");
+    await click(panelContext, buttonByMessage("optionsPublishConfirm"));
+    const groups = await until(async () => {
+      const tasks = await evaluate(extensionContext, `return await chrome.runtime.sendMessage({type:"PUPU_EXTENSION_TABS_MANAGER_REQUEST_TABS"});`);
+      return tasks?.some(group=>group.tabs.some(item=>item.result?.status && item.result.status!=='pending')) && tasks;
+    }, "WeChat draft result", 65_000);
+    assert.equal(groups[0].tabs[0].result.status, "filled", JSON.stringify(groups[0].tabs[0].result));
+    assert.equal(weixinFixture.uploads.length, 2);
+    assert.ok(weixinFixture.uploads.every(upload=>upload.hash===imageHash));
+    assert.equal(weixinFixture.crops.length, 1);
+    assert.equal(weixinFixture.crops[0].count, "3");
+    assert.equal(weixinFixture.drafts.length, 1);
+    assert.equal(weixinFixture.drafts[0].title, "Firefox WeChat test");
+    assert.ok(weixinFixture.drafts[0].content.includes("Fixture body."));
+    assert.ok(weixinFixture.drafts[0].content.includes(`${fixtureURL}/image.png`));
+    assert.equal(weixinFixture.drafts[0].cover, `${fixtureURL}/image.png`);
+    weixinUploadFailure = true;
+    const failed = await evaluate(extensionContext, `
+      return await chrome.runtime.sendMessage({action:'PUPU_EXTENSION_PUBLISH_NOW',
+        data:{...${JSON.stringify(pending.data)},platforms:[{name:'ARTICLE_WEIXIN',injectUrl:${JSON.stringify(`${fixtureURL}/weixin-editor`)}}]}});
+    `);
+    assert.equal(failed.ok, true);
+    const failedGroups = await until(async () => {
+      const tasks = await evaluate(extensionContext, `return await chrome.runtime.sendMessage({type:"PUPU_EXTENSION_TABS_MANAGER_REQUEST_TABS"});`);
+      return tasks?.find(group => group.tabs.some(item => item.result?.status === 'failed'));
+    }, "WeChat failed upload result", 65_000);
+    assert.ok(failedGroups.tabs[0].result.error.includes("图片上传失败"), JSON.stringify(failedGroups.tabs[0].result));
+    assert.equal(weixinFixture.drafts.length, 1, "failed body upload must not create an incomplete draft");
+    weixinAuthenticated = false;
+    const expired = await evaluate(extensionContext, `
+      return await chrome.runtime.sendMessage({action:'PUPU_EXTENSION_PUBLISH_NOW',data:{
+        platforms:[{name:'ARTICLE_WEIXIN'}],isAutoPublish:false,
+        data:{title:'must not create',digest:'',htmlContent:'',markdownContent:'',cover:null}
+      }});
+    `);
+    assert.equal(expired.ok, false);
+    assert.ok(expired.error.includes("登录已失效"));
+    assert.equal(weixinFixture.drafts.length, 1);
+    check("WeChat Firefox login, editor, cover and body uploads, crop, draft, upload failure and expired-session gate");
+    report.success = true;
+  } else {
   await evaluate(extensionContext, `
     await chrome.storage.local.set({publishWorkflow:{type:"VIDEO",platformNames:["VIDEO_BAIJIAHAO"],
       configured:true,revision:"old-video-selection"}});
@@ -637,6 +835,7 @@ try {
       report.liveWeibo = { blocked: true, error: error.message, published: false };
       console.warn("Live Weibo check blocked:", error.message);
     }
+  }
   }
 } catch (error) {
   report.error = error.stack;

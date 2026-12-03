@@ -164,7 +164,9 @@ export async function ArticleWeixin(data: SyncData) {
     const formData = new FormData();
 
     // 获取文件blob
-    const blob = await (await fetch(file.url)).blob();
+    const imageResponse = await fetch(file.url);
+    if (!imageResponse.ok) throw new Error(`获取上传图片失败 (HTTP ${imageResponse.status})`);
+    const blob = await imageResponse.blob();
     logger.debug("uploadImage file", file, blob);
 
     // 构建表单数据
@@ -200,6 +202,7 @@ export async function ArticleWeixin(data: SyncData) {
       body: formData,
     });
 
+    if (!response.ok) throw new Error(`图片上传请求失败 (HTTP ${response.status})`);
     const result = await response.json();
     logger.debug("uploadImage res", result);
 
@@ -431,9 +434,8 @@ export async function ArticleWeixin(data: SyncData) {
       if (src) {
         logger.debug("try replace ", src);
         const result = await uploadImage({ url: src });
-        if (result) {
-          img.setAttribute("src", result.url);
-        }
+        if (!result) throw new Error(`正文第 ${i + 1} 张图片上传失败`);
+        img.setAttribute("src", result.url);
       }
     }
 

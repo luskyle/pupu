@@ -123,12 +123,12 @@ function rednoteUser(html: string): Record<string, unknown> {
   throw new Error("无法识别小红书登录数据");
 }
 
-async function fetchPage(url: string): Promise<Response> {
+async function fetchPage(url: string, ajax = true): Promise<Response> {
   const response = await fetch(url, {
     credentials: "include",
     cache: "no-store",
     signal: AbortSignal.timeout(20_000),
-    headers: { "X-Requested-With": "XMLHttpRequest" },
+    ...(ajax ? { headers: { "X-Requested-With": "XMLHttpRequest" } } : {}),
   });
   if (!response.ok) throw new Error(`登录校验请求失败：${new URL(url).hostname} (HTTP ${response.status})`);
   return response;
@@ -190,6 +190,22 @@ export async function checkPlatformLogin(platform: PlatformInfo): Promise<Platfo
       const response = await fetchPage("https://weibo.com/");
       const config = parseWeiboPage(await response.text());
       authenticated = /^[1-9]\d+$/.test(String(config.uid || ""));
+    } else if (key === "weixin") {
+      const response = await fetchPage("https://mp.weixin.qq.com/", false);
+      if (response.url && new URL(response.url).origin !== "https://mp.weixin.qq.com")
+        throw new Error("公众号登录校验跳转到了其他站点，请检查网络后重试");
+      const html = await response.text();
+      const commonData = /window\.wx\.commonData\s*=\s*\{([\s\S]*?)\};/.exec(html);
+      if (commonData) {
+        const token = /\bt\s*:\s*["']([^"']*)["']/.exec(commonData[1]);
+        if (!token) throw new Error("无法识别公众号登录状态，请通过官方入口登录后重试");
+        if (token[1] && !/^\d+$/.test(token[1])) throw new Error("公众号登录数据格式异常，请重试");
+        authenticated = /^\d+$/.test(token[1]);
+      } else {
+        const token = /["']&token\s*=\s*(\d+)["']/.exec(html);
+        if (!token) throw new Error("无法识别公众号登录状态，请通过官方入口登录后重试");
+        authenticated = true;
+      }
     } else if (key === "zhihu") {
       const response = await fetchPage("https://www.zhihu.com/api/v4/me");
       const data = object(await response.json());

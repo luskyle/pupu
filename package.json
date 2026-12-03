@@ -1,7 +1,7 @@
 {
   "name": "pupu",
   "displayName": "__MSG_extensionDisplayName__",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "__MSG_extensionDescription__",
   "author": "pupu",
   "packageManager": "pnpm@11.18.0",
@@ -108,7 +108,7 @@
     "permissions": ["cookies", "activeTab", "tabs", "background", "scripting", "tabGroups", "sidePanel"],
     "web_accessible_resources": [
       {
-        "resources": ["assets/icon.png", "assets/platforms/segmentfault.ico", "assets/platforms/51cto.ico"],
+        "resources": ["assets/icon.png", "assets/platforms/51cto.ico"],
         "matches": ["https://www.plasmo.com/*"]
       }
     ]

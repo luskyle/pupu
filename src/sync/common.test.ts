@@ -99,7 +99,7 @@ describe("dynamic platforms", () => {
         ].sort(),
       );
       expect(getRawPlatformInfo("VIDEO_BAIJIAHAO")).toBeFalsy();
-      expect(getRawPlatformInfo("ARTICLE_BAIJIAHAO")).toBeTruthy();
+      expect(getRawPlatformInfo("ARTICLE_ZHIHU")).toBeTruthy();
     });
 
     it("rejects removed video platforms before opening any tabs", async () => {
@@ -132,6 +132,47 @@ describe("dynamic platforms", () => {
         data: { title: "", content: "", images: [], videos: [] },
       }),
     ).rejects.toThrow("未找到平台适配器：DYNAMIC_WEBHOOK");
+    expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe("article platforms", () => {
+  it("only exposes the retained article platforms without removing other publishing types", async () => {
+    mockBrowser();
+    const { getPlatformInfos, getRawPlatformInfo } = await import("./common");
+    const platforms = await getPlatformInfos("ARTICLE");
+    expect(platforms.map((platform) => platform.name).sort()).toEqual(
+      [
+        "ARTICLE_WEIXIN",
+        "ARTICLE_ZHIHU",
+        "ARTICLE_CSDN",
+        "ARTICLE_51CTO",
+        "ARTICLE_JIANSHU",
+        "ARTICLE_SSPAI",
+        "ARTICLE_ZSXQ",
+        "ARTICLE_JUEJIN",
+        "ARTICLE_INFOQ",
+      ].sort(),
+    );
+    expect(getRawPlatformInfo("ARTICLE_BAIJIAHAO")).toBeFalsy();
+    expect(getRawPlatformInfo("ARTICLE_JIANPIAN")).toBeFalsy();
+    expect(getRawPlatformInfo("DYNAMIC_WEIBO")).toBeTruthy();
+    expect(getRawPlatformInfo("VIDEO_DOUYIN")).toBeTruthy();
+  });
+
+  it("rejects removed article platforms before opening any tabs, even with a custom URL", async () => {
+    const { create } = mockBrowser();
+    const { createTabsForPlatforms } = await import("./common");
+    await expect(
+      createTabsForPlatforms({
+        platforms: [
+          { name: "ARTICLE_WEIXIN" },
+          { name: "ARTICLE_WORDPRESS", extraConfig: { customInjectUrls: ["https://example.com/"] } },
+        ],
+        isAutoPublish: false,
+        data: { title: "", digest: "", htmlContent: "", markdownContent: "", cover: null },
+      }),
+    ).rejects.toThrow("未找到平台适配器：ARTICLE_WORDPRESS");
     expect(create).not.toHaveBeenCalled();
   });
 });
@@ -190,7 +231,7 @@ describe("platform tab creation", () => {
     const data = {
       platforms: [
         {
-          name: "ARTICLE_WORDPRESS",
+          name: "ARTICLE_JIANSHU",
           extraConfig: { customInjectUrls: ["https://one.example/edit", "https://two.example/edit"] },
         },
       ],
@@ -220,7 +261,7 @@ describe("platform tab creation", () => {
     const { execute, group } = mockBrowser({ grouping: false, firefox: true });
     const { createTabsForPlatforms } = await import("./common");
     const pending = createTabsForPlatforms({
-      platforms: [{ name: "ARTICLE_WORDPRESS", injectUrl: "https://example.com/edit" }],
+      platforms: [{ name: "ARTICLE_JIANSHU", injectUrl: "https://example.com/edit" }],
       isAutoPublish: false,
       data: { title: "test", digest: "", htmlContent: "", markdownContent: "", cover: null },
     });
@@ -230,7 +271,7 @@ describe("platform tab creation", () => {
     expect((await result.injections[0])[0].status).toBe("filled");
     expect(execute).toHaveBeenCalledTimes(2);
     expect(execute.mock.calls[0][0]).toMatchObject({ files: ["firefox-adapters.js"], target: { tabId: 1 } });
-    expect(execute.mock.calls[1][0]).toMatchObject({ args: ["ARTICLE_WORDPRESS", expect.any(Object)] });
+    expect(execute.mock.calls[1][0]).toMatchObject({ args: ["ARTICLE_JIANSHU", expect.any(Object)] });
     expect(group).not.toHaveBeenCalled();
   });
 
@@ -240,7 +281,7 @@ describe("platform tab creation", () => {
   ])("reports Firefox execution errors instead of claiming a fill succeeded", async (results, message) => {
     mockBrowser({ grouping: false, firefox: true, results });
     const { injectScriptsToTabs } = await import("./common");
-    const outcomes = await injectScriptsToTabs([{ tab: testTab, platformInfo: { name: "ARTICLE_WORDPRESS" } }], {
+    const outcomes = await injectScriptsToTabs([{ tab: testTab, platformInfo: { name: "ARTICLE_JIANSHU" } }], {
       platforms: [],
       isAutoPublish: false,
       data: { title: "test", digest: "", htmlContent: "", markdownContent: "", cover: null },
@@ -251,7 +292,7 @@ describe("platform tab creation", () => {
   it("reports failure to load the Firefox adapter bundle", async () => {
     const { execute } = mockBrowser({ firefox: true, loadResults: [{ error: "adapter file missing" }] });
     const { injectScriptsToTabs } = await import("./common");
-    const outcomes = await injectScriptsToTabs([{ tab: testTab, platformInfo: { name: "ARTICLE_WORDPRESS" } }], {
+    const outcomes = await injectScriptsToTabs([{ tab: testTab, platformInfo: { name: "ARTICLE_JIANSHU" } }], {
       platforms: [],
       isAutoPublish: false,
       data: { title: "test", digest: "", htmlContent: "", markdownContent: "", cover: null },
@@ -264,7 +305,7 @@ describe("platform tab creation", () => {
     const { execute, get, listeners } = mockBrowser({ firefox: true });
     get.mockResolvedValue({ status: "complete", url: "about:blank" });
     const { injectScriptsToTabs } = await import("./common");
-    const pending = injectScriptsToTabs([{ tab: testTab, platformInfo: { name: "ARTICLE_WORDPRESS" } }], {
+    const pending = injectScriptsToTabs([{ tab: testTab, platformInfo: { name: "ARTICLE_JIANSHU" } }], {
       platforms: [],
       isAutoPublish: false,
       data: { title: "test", digest: "", htmlContent: "", markdownContent: "", cover: null },

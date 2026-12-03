@@ -55,8 +55,8 @@ describe("平台图标资源", () => {
 
   it("扫描到的引用数量合理（防止扫描逻辑失效后静默通过）", () => {
     const referenced = referencedIcons();
-    expect(referenced.length).toBeGreaterThan(50);
-    expect(existingIcons().length).toBeGreaterThan(50);
+    expect(referenced.length).toBeGreaterThan(30);
+    expect(existingIcons().length).toBeGreaterThan(30);
     expect(referenced).toEqual(expect.arrayContaining(["douyin.ico", "tiktok.png", "weibo.ico"]));
   });
 });
