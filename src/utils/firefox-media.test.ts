@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchFirefoxMedia, prepareFirefoxMedia } from "./firefox-media";
+import { fetchFirefoxMedia, prepareFirefoxMedia, retainFirefoxMedia } from "./firefox-media";
 
 const extensionOrigin = "moz-extension://12345678-1234-1234-1234-123456789abc/";
 const blobUrl = `blob:${extensionOrigin}aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa`;
@@ -10,6 +10,54 @@ afterEach(() => {
 });
 
 describe("Firefox media transfer", () => {
+  it("keeps an independent background copy of extension media without mutating the input", async () => {
+    const blob = new Blob(["image-data"], { type: "image/png" });
+    const fetch = vi.fn(async () => new Response(blob));
+    vi.stubGlobal("fetch", fetch);
+    vi.stubGlobal("chrome", { runtime: { getURL: () => extensionOrigin } });
+    vi.spyOn(URL, "createObjectURL").mockReturnValue(`blob:${extensionOrigin}bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb`);
+    const data = {
+      platforms: [{ name: "ARTICLE_WEIXIN" }],
+      isAutoPublish: false,
+      data: {
+        title: "title",
+        digest: "",
+        cover: { name: "cover.png", url: blobUrl },
+        images: [{ name: "cover.png", url: blobUrl }],
+        htmlContent: `<img src="${blobUrl}">`,
+        markdownContent: "",
+      },
+    };
+    const retained = await retainFirefoxMedia(data);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(retained.urls).toHaveLength(1);
+    expect(retained.data.data).toMatchObject({
+      cover: { url: retained.urls[0] },
+      images: [{ url: retained.urls[0] }],
+      htmlContent: `<img src="${retained.urls[0]}">`,
+    });
+    expect(data.data.cover.url).toBe(blobUrl);
+  });
+
+  it("reports expired source media before creating any retained URLs", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("NetworkError");
+      }),
+    );
+    vi.stubGlobal("chrome", { runtime: { getURL: () => extensionOrigin } });
+    const create = vi.spyOn(URL, "createObjectURL");
+    const data = {
+      platforms: [],
+      isAutoPublish: false,
+      data: { title: "", content: "", images: [{ name: "image", url: blobUrl }], videos: [] },
+    };
+    await expect(retainFirefoxMedia(data)).rejects.toThrow("文件可能已失效");
+    expect(create).not.toHaveBeenCalled();
+    expect(data.data.images[0].url).toBe(blobUrl);
+  });
+
   it("clones each extension blob once and replaces URLs in files and HTML", async () => {
     const blob = new Blob(["image-data"], { type: "image/png" });
     const sendMessage = vi.fn(async () => ({ ok: true, blob }));

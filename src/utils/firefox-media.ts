@@ -30,6 +30,46 @@ function visitStrings(value: unknown, visit: (text: string) => string): unknown 
   return value;
 }
 
+export async function retainFirefoxMedia(data: SyncData): Promise<{ data: SyncData; urls: string[] }> {
+  const copy = structuredClone(data);
+  const prefix = `blob:${chrome.runtime.getURL("")}`;
+  const sourceUrls = new Set<string>();
+  visitStrings(copy, (text) => {
+    for (const match of text.matchAll(BLOB_URL_PATTERN)) {
+      if (match[0].startsWith(prefix)) sourceUrls.add(match[0]);
+    }
+    return text;
+  });
+
+  const blobs: Array<[string, Blob]> = [];
+  for (const source of sourceUrls) {
+    try {
+      const response = await globalThis.fetch(source);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      blobs.push([source, await response.blob()]);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(`无法读取文章图片或封面，文件可能已失效，请重新导入文章或封面：${message}`);
+    }
+  }
+
+  const urls: string[] = [];
+  try {
+    const replacements = new Map(
+      blobs.map(([source, blob]) => {
+        const url = URL.createObjectURL(blob);
+        urls.push(url);
+        return [source, url];
+      }),
+    );
+    visitStrings(copy, (text) => text.replace(BLOB_URL_PATTERN, (url) => replacements.get(url) ?? url));
+    return { data: copy, urls };
+  } catch (error) {
+    for (const url of urls) URL.revokeObjectURL(url);
+    throw error;
+  }
+}
+
 /**
  * Firefox content scripts cannot fetch blob URLs owned by an extension page.
  * Clone those blobs into the target page's origin, including URLs embedded in HTML.

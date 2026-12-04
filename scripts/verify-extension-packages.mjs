@@ -7,10 +7,12 @@ import { join } from "node:path";
 const require = createRequire(import.meta.url);
 const { name, version } = JSON.parse(readFileSync("package.json", "utf8"));
 const expectedVersion = process.argv[2] || version;
+const targets = process.argv.slice(3);
 assert.ok(name && version, "package.json 缺少 name 或 version");
 assert.equal(version, expectedVersion, "预期版本与 package.json 不一致");
 
-for (const browser of ["chrome", "firefox"]) {
+for (const browser of targets.length ? targets : ["chrome", "firefox"]) {
+  assert.ok(["chrome", "firefox"].includes(browser), `不支持的浏览器目标: ${browser}`);
   const zip = join("build", `${name}${browser === "firefox" ? "-firefox" : ""}-v${version}.zip`);
   const entries = new Set(execFileSync("unzip", ["-Z1", zip], { encoding: "utf8" }).split("\n").filter(Boolean));
   const manifest = JSON.parse(execFileSync("unzip", ["-p", zip, "manifest.json"], { encoding: "utf8" }));

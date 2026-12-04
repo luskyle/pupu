@@ -40,10 +40,10 @@ export const getStyle = () => {
   return style;
 };
 
-const renderTabContent = (key: LocalTab) => {
+const renderTabContent = (key: LocalTab, selectedPlatforms: string[] = []) => {
   switch (key) {
     case "article":
-      return <ArticleTab />;
+      return <ArticleTab selectedPlatforms={selectedPlatforms} />;
     case "dynamic":
       return <DynamicTab />;
     case "video":
@@ -158,8 +158,11 @@ const Options = () => {
                       initialType={
                         selectedTab === "video" ? "VIDEO" : selectedTab === "article" ? "ARTICLE" : "DYNAMIC"
                       }
-                      renderEditor={(type) =>
-                        renderTabContent(type === "VIDEO" ? "video" : type === "ARTICLE" ? "article" : "dynamic")
+                      renderEditor={(type, selected) =>
+                        renderTabContent(
+                          type === "VIDEO" ? "video" : type === "ARTICLE" ? "article" : "dynamic",
+                          selected,
+                        )
                       }
                     />
                   </div>

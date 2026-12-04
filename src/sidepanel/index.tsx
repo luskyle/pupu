@@ -34,6 +34,7 @@ const AUTO_CLOSE_DELAY_MS = 3000;
 
 function SidePanel() {
   const [pending, setPending] = useState<PendingPublish | null>(null);
+  const [skippedImages, setSkippedImages] = useState<string[]>([]);
   const [hasTabs, setHasTabs] = useState(false);
   // 待发布内容初始加载是否完成（避免在加载完成前误判为空）
   const [pendingLoaded, setPendingLoaded] = useState(false);
@@ -117,6 +118,7 @@ function SidePanel() {
     if (outcome.status === "failed") return;
     if (outcome.status === "published") {
       suppressAutoCloseRef.current = true;
+      setSkippedImages(outcome.skippedArticleImages || []);
     }
     setPending(null);
   };
@@ -131,6 +133,16 @@ function SidePanel() {
             <PublishConfirm type={pending.type} data={pending.data} onDone={handlePublishDone} />
           ) : (
             <div className="flex flex-col gap-4">
+              {skippedImages.length > 0 && (
+                <div role="alert" className="rounded-lg border border-warning p-3 text-sm text-warning">
+                  <p>{chrome.i18n.getMessage("articleImageSkipped", [String(skippedImages.length)])}</p>
+                  <ul className="mt-1 list-inside list-disc break-all">
+                    {skippedImages.map((description, index) => (
+                      <li key={`${index}-${description}`}>{description}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               <PublishTypePlatforms />
               <TabsManager />
             </div>

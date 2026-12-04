@@ -22,7 +22,7 @@ export default function GuidedPublish({
   active = true,
 }: {
   initialType: WorkflowType;
-  renderEditor: (type: WorkflowType) => ReactNode;
+  renderEditor: (type: WorkflowType, selected: string[]) => ReactNode;
   active?: boolean;
 }) {
   const [type, setType] = useState(initialType);
@@ -431,7 +431,7 @@ export default function GuidedPublish({
           key={editorType}
           className={step === "editor" && editorType === type ? "" : "hidden"}
           data-publish-type={editorType.toLowerCase()}>
-          {renderEditor(editorType)}
+          {renderEditor(editorType, editorType === type ? selected : [])}
         </div>
       ))}
     </div>

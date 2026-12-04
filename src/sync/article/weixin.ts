@@ -33,11 +33,21 @@ interface ShareImageInfo {
 }
 
 export async function ArticleWeixin(data: SyncData) {
+  function errorMessage(error: unknown): string {
+    return error instanceof Error ? error.message : String(error);
+  }
+
   // 从URL中提取token
   await new Promise((resolve) => setTimeout(resolve, 1000));
 
   async function readInfo(): Promise<{ token: string; nickname: string; ticket: string; userName: string }> {
-    const response = await fetch("https://mp.weixin.qq.com/");
+    let response: Response;
+    try {
+      response = await fetch("https://mp.weixin.qq.com/");
+    } catch (error) {
+      throw new Error(`无法连接微信公众号，检查网络和登录状态：${errorMessage(error)}`);
+    }
+    if (!response.ok) throw new Error(`获取微信公众号登录信息失败 (HTTP ${response.status})`);
     const html = await response.text();
 
     // 提取整个 window.wx.commonData 对象
@@ -433,7 +443,12 @@ export async function ArticleWeixin(data: SyncData) {
       const src = img.getAttribute("src");
       if (src) {
         logger.debug("try replace ", src);
-        const result = await uploadImage({ url: src });
+        let result: WeixinUploadResult | null;
+        try {
+          result = await uploadImage({ url: src });
+        } catch (error) {
+          throw new Error(`正文第 ${i + 1} 张图片读取或上传失败：${errorMessage(error)}`);
+        }
         if (!result) throw new Error(`正文第 ${i + 1} 张图片上传失败`);
         img.setAttribute("src", result.url);
       }
@@ -503,9 +518,15 @@ export async function ArticleWeixin(data: SyncData) {
     }
 
     // 获取图片信息
-    const { width, height } = await getImageInfo(articleData.cover.url);
-
-    const uploadResult = await uploadImage({ url: articleData.cover.url }, 8);
+    let width: number;
+    let height: number;
+    let uploadResult: WeixinUploadResult | null;
+    try {
+      ({ width, height } = await getImageInfo(articleData.cover.url));
+      uploadResult = await uploadImage({ url: articleData.cover.url }, 8);
+    } catch (error) {
+      throw new Error(`封面图片读取或上传失败：${errorMessage(error)}`);
+    }
     if (!uploadResult) {
       throw new Error("封面图片上传失败");
     }
@@ -514,7 +535,12 @@ export async function ArticleWeixin(data: SyncData) {
     const ratios = [16 / 9, 1, 3 / 4];
     const cropConfigs = ratios.map((ratio) => calculateCropConfig(ratio, width, height));
 
-    const cropedImages = await cropImage(uploadResult, cropConfigs);
+    let cropedImages: Awaited<ReturnType<typeof cropImage>>;
+    try {
+      cropedImages = await cropImage(uploadResult, cropConfigs);
+    } catch (error) {
+      throw new Error(`封面图片裁剪请求失败：${errorMessage(error)}`);
+    }
     if (!cropedImages) {
       throw new Error("封面图片裁剪失败");
     }
@@ -525,17 +551,22 @@ export async function ArticleWeixin(data: SyncData) {
     });
 
     // 创建文章
-    const appMsgId = await createArticle(processedContent, cropedImages, [], (msg) => {
-      if (document.body.contains(host)) {
-        const floatTip = tip.querySelector(".float-tip") as HTMLDivElement;
-        floatTip.textContent = msg;
-        floatTip.style.backgroundColor = "#dc2626";
+    let appMsgId: Awaited<ReturnType<typeof createArticle>>;
+    try {
+      appMsgId = await createArticle(processedContent, cropedImages, [], (msg) => {
+        if (document.body.contains(host)) {
+          const floatTip = tip.querySelector(".float-tip") as HTMLDivElement;
+          floatTip.textContent = msg;
+          floatTip.style.backgroundColor = "#dc2626";
 
-        setTimeout(() => {
-          document.body.removeChild(host);
-        }, 3000);
-      }
-    });
+          setTimeout(() => {
+            document.body.removeChild(host);
+          }, 3000);
+        }
+      });
+    } catch (error) {
+      throw new Error(`创建公众号草稿的网络请求失败：${errorMessage(error)}`);
+    }
     if (!appMsgId) {
       throw new Error("创建文章失败");
     }

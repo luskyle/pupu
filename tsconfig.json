@@ -5,6 +5,7 @@
   "compilerOptions": {
     "jsx": "react-jsx",
     "paths": {
+      "@wenyan-md/core": ["./node_modules/@wenyan-md/core/dist/types/core/index.d.ts"],
       "~*": ["./src/*"]
     },
     "baseUrl": "."

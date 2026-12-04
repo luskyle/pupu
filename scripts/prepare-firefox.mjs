@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 
 const manifestPath = "build/firefox-mv3-prod/manifest.json";
 const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
@@ -32,4 +32,6 @@ manifest.browser_specific_settings = {
 };
 
 writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+copyFileSync("LICENSE", "build/firefox-mv3-prod/LICENSE");
+copyFileSync("assets/WENYAN-NOTICE.txt", "build/firefox-mv3-prod/WENYAN-NOTICE.txt");
 console.log(`✅ Firefox manifest 已配置: ${manifestPath}`);

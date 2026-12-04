@@ -14,6 +14,7 @@ export interface PublishOutcome {
   status: "published" | "failed" | "cancelled";
   /** 失败原因（status 为 failed 时给出） */
   error?: string;
+  skippedArticleImages?: string[];
 }
 
 interface PublishConfirmProps {
@@ -133,7 +134,7 @@ export default function PublishConfirm({ type, data, onDone }: PublishConfirmPro
       }
 
       await chrome.storage.local.remove("pendingPublishData");
-      onDone({ status: "published" });
+      onDone({ status: "published", skippedArticleImages: publishData.skippedArticleImages });
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : String(caught);
       logger.error("发布失败:", caught);

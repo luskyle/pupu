@@ -364,8 +364,8 @@
     "description": "平台标签页填充状态：注入或填充报错"
   },
   "sidepanelPublishStatusUnconfirmed": {
-    "message": "待确认（填充超时）",
-    "description": "平台标签页填充状态：超过时限仍未返回结果"
+    "message": "待确认",
+    "description": "平台标签页填充状态：结果需要手动确认"
   },
   "sidepanelPublishRetry": {
     "message": "重试",
@@ -1389,7 +1389,7 @@
     "description": "文章内容卡片标题"
   },
   "optionsArticleContentEmpty": {
-    "message": "导入后在此显示文章内容",
+    "message": "导入文章文件夹后在此显示文章内容",
     "description": "文章内容为空时的占位提示"
   },
   "optionsSelectPlatformTitle": {
@@ -1459,5 +1459,253 @@
   "devEnvironmentContent": {
     "message": "开发环境内容",
     "description": "开发模式下预填的正文（仅开发环境使用）"
+  },
+  "articleThemeGroups": { "message": "模板分类" },
+  "articleThemeGroup_editorial": { "message": "深度报道" },
+  "articleThemeGroup_magazine": { "message": "杂志专栏" },
+  "articleThemeGroup_literary": { "message": "人文书信" },
+  "articleThemeGroup_lifestyle": { "message": "生活美学" },
+  "articleThemeGroup_brand": { "message": "品牌传播" },
+  "articleThemeGroup_knowledge": { "message": "知识分享" },
+  "articleThemeGroup_wenyan": { "message": "经典技术" },
+  "articleThemeGroupHint_editorial": { "message": "观点、调查与行业洞察。克制的装饰，清晰的阅读层次。" },
+  "articleThemeGroupHint_magazine": { "message": "人物、文化与专题。杂志式大标题与有节奏的章节。" },
+  "articleThemeGroupHint_literary": { "message": "随笔、书评与来信。18px 宋体优先，1.95 倍舒展行距。" },
+  "articleThemeGroupHint_lifestyle": { "message": "旅行、日常与好物。自然色调、柔和图文与留白。" },
+  "articleThemeGroupHint_brand": { "message": "品牌故事、产品与团队。统一的强调色与标题识别。" },
+  "articleThemeGroupHint_knowledge": { "message": "方法、科普与课程。可扫读的章节、重点与引用。" },
+  "articleThemeGroupHint_wenyan": { "message": "保留文颜经典模板。技术正文 16px，代码 14px，优化长文间距。" },
+  "articleThemeReadingSpec": { "message": "正文 16–18px · 长文阅读优化" },
+  "articleThemeName_original": { "message": "基础长文" },
+  "articleThemeName_default": { "message": "文颜 · 经典" },
+  "articleThemeName_orangeheart": { "message": "文颜 · 橙心" },
+  "articleThemeName_rainbow": { "message": "文颜 · 彩虹" },
+  "articleThemeName_lapis": { "message": "文颜 · 青金石" },
+  "articleThemeName_pie": { "message": "文颜 · 派" },
+  "articleThemeName_maize": { "message": "文颜 · 玉米" },
+  "articleThemeName_purple": { "message": "文颜 · 紫韵" },
+  "articleThemeName_phycat": { "message": "文颜 · 物理猫" },
+  "articleThemeName_editorial_ink": { "message": "墨线 · 深度" },
+  "articleThemeName_editorial_report": { "message": "蓝调 · 调查" },
+  "articleThemeName_editorial_brief": { "message": "朱砂 · 观点" },
+  "articleThemeName_editorial_focus": { "message": "麦色 · 焦点" },
+  "articleThemeName_magazine_cover": { "message": "封面 · 红刊" },
+  "articleThemeName_magazine_serif": { "message": "铅字 · 专栏" },
+  "articleThemeName_magazine_mono": { "message": "黑白 · 画报" },
+  "articleThemeName_magazine_arts": { "message": "紫调 · 艺文" },
+  "articleThemeName_literary_paper": { "message": "纸间 · 随笔" },
+  "articleThemeName_literary_forest": { "message": "林间 · 阅读" },
+  "articleThemeName_literary_dusk": { "message": "暮色 · 诗意" },
+  "articleThemeName_literary_letter": { "message": "来信 · 手记" },
+  "articleThemeName_lifestyle_sage": { "message": "鼠尾草 · 日常" },
+  "articleThemeName_lifestyle_tea": { "message": "乌龙 · 慢生活" },
+  "articleThemeName_lifestyle_travel": { "message": "海岸 · 在路上" },
+  "articleThemeName_lifestyle_food": { "message": "陶橙 · 风物" },
+  "articleThemeName_brand_cobalt": { "message": "钴蓝 · 品牌" },
+  "articleThemeName_brand_graphite": { "message": "石墨 · 发布" },
+  "articleThemeName_brand_jade": { "message": "翡翠 · 故事" },
+  "articleThemeName_brand_rose": { "message": "玫瑰 · 灵感" },
+  "articleThemeName_knowledge_blue": { "message": "蓝图 · 方法" },
+  "articleThemeName_knowledge_ochre": { "message": "金穗 · 科普" },
+  "articleThemeName_knowledge_teal": { "message": "青绿 · 课堂" },
+  "articleThemeName_knowledge_study": { "message": "靛蓝 · 研究" },
+  "articleThemeEditorialSample": {
+    "message": "# 让好内容，值得被读完\n\n真正打动读者的，不是装饰有多复杂，而是每一段文字，都有恰到好处的呼吸。\n\n![留白与远方]($1)\n\n## 从一个值得记录的瞬间开始\n\n清晨的街角，一家小店刚刚开门。有人停下来喝一杯热茶，也有人继续赶路。**好的叙事，总能让平常的事物重新被看见。**\n\n我们写下观察，也写下问题。在信息不断涌来的日常里，留出几分钟，读懂一件事的来龙去脉，本身就是一种珍贵的选择。\n\n> 排版的意义，是让读者看见内容，而不是让内容退到装饰背后。\n\n## 给阅读一点清晰的节奏\n\n段落之间留下停顿，章节之间建立联系。醒目的标题帮助浏览，舒适的正文承接思考；图片不是填空，而是故事的一部分。\n\n1. 用一个明确的观点，回应读者的期待。\n2. 用真实的细节，让观点变得可信。\n3. 用适当的留白，给理解留下时间。\n\n## 把目光，重新交还给内容\n\n不必让每个段落都成为重点。让文字自然展开，让真正重要的一句话，在需要的时候被看见。\n\n下面保留完整的 Markdown 元素展示，便于检查各种内容的排版效果。\n\n---",
+    "description": "公众号长文排版预览的原创示例；$1 为内置图片"
+  },
+  "articleThemeGroup_notebook": { "message": "纸间笔记" },
+  "articleThemeGroup_comics": { "message": "条漫分镜" },
+  "articleThemeGroupHint_notebook": {
+    "message": "网格、点阵与横线纸。适合读书笔记、手帐、课程和灵感记录，背景可独立调整。"
+  },
+  "articleThemeGroupHint_comics": {
+    "message": "按原图顺序纵向阅读，不裁切图片。无缝适合切片长图，分镜与气泡适合图文叙事。"
+  },
+  "articleThemeName_editorial_column": { "message": "纵深 · 评论栏" },
+  "articleThemeName_editorial_letterpress": { "message": "活字 · 周刊" },
+  "articleThemeName_magazine_gallery": { "message": "展签 · 视觉志" },
+  "articleThemeName_magazine_minimal": { "message": "留白 · 极简刊" },
+  "articleThemeName_literary_poetry": { "message": "行间 · 诗笺" },
+  "articleThemeName_lifestyle_postcard": { "message": "邮戳 · 明信片" },
+  "articleThemeName_brand_studio": { "message": "蓝灰 · 工作室" },
+  "articleThemeName_knowledge_flashcards": { "message": "索引 · 知识卡" },
+  "articleThemeName_notebook_grid": { "message": "方格 · 学习页" },
+  "articleThemeName_notebook_dots": { "message": "点阵 · 子弹笔记" },
+  "articleThemeName_notebook_margin": { "message": "横线 · 课堂手记" },
+  "articleThemeName_notebook_blueprint": { "message": "蓝图 · 工程纸" },
+  "articleThemeName_notebook_cream": { "message": "奶油 · 读书札记" },
+  "articleThemeName_notebook_memo": { "message": "便笺 · 灵感卡" },
+  "articleThemeName_comic_seamless": { "message": "长卷 · 无缝条漫" },
+  "articleThemeName_comic_panel": { "message": "黑框 · 经典分镜" },
+  "articleThemeName_comic_bubble": { "message": "对白 · 气泡故事" },
+  "articleThemeName_comic_storyboard": { "message": "序幕 · 分镜手记" },
+  "articleThemeName_comic_pastel": { "message": "软糖 · 治愈日常" },
+  "articleThemeName_comic_bold": { "message": "醒目 · 波普剧场" },
+  "articleBackgroundTitle": { "message": "背景与纸色" },
+  "articleBackgroundPattern": { "message": "纸张纹理" },
+  "articleBackgroundColor": { "message": "纸张颜色" },
+  "articleBackgroundSpacing": { "message": "纹理间距" },
+  "articleBackgroundStrong": { "message": "纹理更清晰" },
+  "articleBackgroundReset": { "message": "跟随主题推荐" },
+  "articleBackgroundHint": { "message": "背景会随正文同步；平台可能过滤纹理，请核对草稿。" },
+  "articleBackground_none": { "message": "无纹理 / 纯色" },
+  "articleBackground_grid": { "message": "方格纸" },
+  "articleBackground_dots": { "message": "点阵纸" },
+  "articleBackground_ruled": { "message": "横线纸" },
+  "articleBackground_engineering": { "message": "工程网格" },
+  "articleBackground_diagonal": { "message": "细斜纹" },
+  "articlePaper_white": { "message": "纯白" },
+  "articlePaper_ivory": { "message": "奶油米" },
+  "articlePaper_mint": { "message": "薄荷绿" },
+  "articlePaper_blue": { "message": "雾蓝" },
+  "articlePaper_rose": { "message": "浅玫瑰" },
+  "articlePaper_lavender": { "message": "淡薰衣草" },
+  "articleThemeComicSample": {
+    "message": "# 今天，也给自己一点留白\n\n一个关于停顿与重新出发的小故事。\n\n![第一幕：清晨]($1)\n\n> 闹钟响起的那一刻，我已经在想着今天的待办。\n\n## 01 / 先停一小会儿\n\n![第二幕：午后的停顿]($2)\n\n> 后来我发现，慢下来，并不等于落后。\n\n一杯热茶，一阵穿过窗边的风。生活里的小事，也值得被认真看见。\n\n---\n\n## 02 / 带着好心情出发\n\n![第三幕：重新出发]($3)\n\n**把时间还给自己，再把故事讲给你听。**\n\n下面保留完整 Markdown 标记展示，便于检查对白、列表、表格等内容。\n\n---",
+    "description": "原创条漫示例，$1、$2、$3 为内置原创分镜图"
+  },
+  "articleThemeLabel": {
+    "message": "模板与背景",
+    "description": "Markdown 文章主题选择"
+  },
+  "articleThemeOriginal": {
+    "message": "原样（不套用模板）",
+    "description": "保持原有 Markdown 渲染"
+  },
+  "articleThemeNotice": {
+    "message": "文颜模板将样式内联后同步；少数派使用 Markdown，不支持同步模板。其他平台也可能过滤样式，请发布前检查。",
+    "description": "主题同步平台限制"
+  },
+  "articleThemeLoading": {
+    "message": "正在渲染模板...",
+    "description": "文章主题渲染中"
+  },
+  "articleThemeError": {
+    "message": "文章模板渲染失败，请切换模板后重试。",
+    "description": "文章主题渲染错误"
+  },
+  "articlePreviewContent": {
+    "message": "手机文章预览，可滚动",
+    "description": "手机预览内容区域的无障碍标签"
+  },
+  "articleThemePickerTitle": {
+    "message": "文章模板与背景",
+    "description": "主题预览选择弹窗标题"
+  },
+  "articleThemePickerHint": {
+    "message": "在左侧选择样式，在手机中滚动预览示例，确认后应用。",
+    "description": "模板预览选择说明"
+  },
+  "articleThemeApply": {
+    "message": "应用样式"
+  },
+  "articleThemeSample": {
+    "message": "# 一级标题：写作样式展示\n\n这是一段普通文字，包含 *斜体*、_斜体_、**粗体**、__粗体__、***粗斜体*** 和 `行内代码`。也可以展示 ~~删除线~~（扩展语法）。\n\n## 二级标题：链接与图片\n\n[普通链接](https://example.com \"链接标题\")、[引用链接][guide]，以及自动链接 <https://example.com> 和 <hello@example.com>。\n\n![行内图片]($1 \"图片标题\")\n\n![引用图片][sample-image]\n\n### 三级标题：引用\n\n> 一段引用文字。\n>\n> > 这是嵌套引用，包含 **重点**。\n\n#### 四级标题：列表\n\n- 无序项目\n  - 嵌套项目\n- 第二个项目\n\n1. 有序项目\n2. 另一个项目\n   1. 嵌套有序项目\n\n段落之间用空行分隔。  \n这里使用两个空格产生硬换行。\n这里是软换行。\n\n##### 五级标题：代码\n\n```js\nconst greeting = '你好，世界';\nconsole.log(greeting);\n```\n\n缩进代码块：\n\n    const count = 2;\n    count += 1;\n\n###### 六级标题：细节\n\n反斜杠转义：\\*不是斜体\\*；实体：&amp;、&#169;。行内 HTML：<kbd>Ctrl</kbd>。\n\n<div>\n<p>这是安全的 HTML 块示例。</p>\n</div>\n\n---\n\n一级下划线标题\n==============\n\n二级下划线标题\n--------------\n\n| 项目 | 效果 |\n| --- | --- |\n| 表格 | 扩展语法 |\n| 排版 | 预览效果 |\n\n[guide]: https://example.com \"参考链接\"\n[sample-image]: $1 \"参考图片\"",
+    "description": "主题选择使用的 Markdown 示例，$1 是本地示例图片"
+  },
+  "articleRequired": {
+    "message": "（必填）"
+  },
+  "articleTitleLabel": {
+    "message": "文章标题"
+  },
+  "articleCoverRequired": {
+    "message": "微信公众号需要封面图片，请先选择或上传封面。"
+  },
+  "articleCoverChoose": {
+    "message": "从文章图片中选择"
+  },
+  "articleCoverNoImages": {
+    "message": "文章中没有可用的图片。请检查文章图片路径后重试。"
+  },
+  "articleCoverItem": {
+    "message": "文章图片 $1"
+  },
+  "articleCoverPreviewError": {
+    "message": "图片预览失败"
+  },
+  "articleCoverLoading": {
+    "message": "正在读取图片..."
+  },
+  "articleCoverReadError": {
+    "message": "无法读取这张图片作为封面，请检查图片地址和网络后重试。"
+  },
+  "articleBodyRequired": {
+    "message": "请填写文章正文。"
+  },
+  "articleFolderImport": {
+    "message": "导入文章文件夹",
+    "description": "一次选择 Markdown 和图片所在文件夹"
+  },
+  "articleFolderNoMarkdown": {
+    "message": "所选文件夹中没有 Markdown 文件。",
+    "description": "文章文件夹不包含 Markdown 文件"
+  },
+  "articleFolderChooseMarkdown": {
+    "message": "选择要导入的 Markdown",
+    "description": "文章文件夹包含多篇 Markdown 时选择文章"
+  },
+  "articleFolderSwitchMarkdown": {
+    "message": "切换文章",
+    "description": "从已授权的文章文件夹中选择另一篇文章"
+  },
+  "articleFolderSwitchWarning": {
+    "message": "切换文章会替换当前编辑内容，请先复制需要保留的修改。",
+    "description": "切换文章前提醒当前编辑内容不会保存"
+  },
+  "articleFolderPreviousPage": {
+    "message": "上一页"
+  },
+  "articleFolderNextPage": {
+    "message": "下一页"
+  },
+  "articleFolderPage": {
+    "message": "第 $1 / $2 页"
+  },
+  "articleMarkdownImportError": {
+    "message": "无法读取 Markdown 文件，请重新选择。",
+    "description": "Markdown 文件读取失败"
+  },
+  "articleImagesImported": {
+    "message": "已导入 $1 张",
+    "description": "已选择的本地正文图片数量"
+  },
+  "articleImagesHint": {
+    "message": "选择「导入文章文件夹」可一次授权文章和共用图片目录；多篇文章可在文件夹内切换。公众号会上传正文图片；少数派不支持同步本地图片。",
+    "description": "Markdown 正文图片使用说明"
+  },
+  "articleImageMissing": {
+    "message": "以下图片未找到或路径不受支持，请选择同时包含文章和图片的文件夹；本地绝对路径请改为相对路径：",
+    "description": "本地正文图片未找到"
+  },
+  "articleImageLoadError": {
+    "message": "部分图片无法预览，请检查图片地址和网络。",
+    "description": "正文图片预览加载失败"
+  },
+  "articleImageBroken": {
+    "message": "图片无法显示",
+    "description": "正文预览中的失效图片标记"
+  },
+  "articleImageBrokenCount": {
+    "message": "$1 张图片无法显示，同步时将跳过。请检查地址、网络或访问权限。",
+    "description": "正文预览中无法显示的图片数量"
+  },
+  "articleImageRemoveHint": {
+    "message": "仅在发布副本中跳过，不修改当前文章或原文件。图片可能暂时无法显示。"
+  },
+  "articleReload": {
+    "message": "重载文章"
+  },
+  "articleReloadHint": {
+    "message": "选择包含文章和图片的文件夹，自动定位并读取最新文章；无法唯一定位时从列表选择。保留模板与封面，替换当前编辑内容。"
+  },
+  "articleReloadMissing": {
+    "message": "所选文件夹中没有 Markdown 文章，请选择包含文章和图片的文件夹。当前内容未更改。"
+  },
+  "articleImageSlow": {
+    "message": "$1 张图片加载较慢，暂未判定失效，不会因此跳过。可继续等待或重载文章重新检测。"
+  },
+  "articleImageSkipped": {
+    "message": "发布副本已跳过 $1 张无法读取的图片；原文章未更改。"
   }
 }

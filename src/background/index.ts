@@ -7,6 +7,9 @@ import {
   createTabsForPlatforms,
   getPlatformInfos,
 } from "~sync/common";
+import { getArticleValidationError } from "~utils/article-validation";
+import { isFirefox } from "~utils/browser";
+import { retainFirefoxMedia } from "~utils/firefox-media";
 import { logger } from "~utils/logger";
 import QuantumEntanglementKeepAlive from "../utils/keep-alive";
 import { agentMessageHandler } from "./services/agent";
@@ -116,10 +119,27 @@ const defaultMessageHandler = (request, _sender, sendResponse) => {
       return true;
     }
     (async () => {
+      let retainedUrls: string[] = [];
+      let registered = false;
       try {
         await assertPublishWorkflow(data.platforms.map((platform) => platform.name));
-        const { tabs, injections } = await createTabsForPlatforms(data);
+        if (data.platforms.some((platform) => platform.name.startsWith("ARTICLE_"))) {
+          if (!data.data || !("htmlContent" in data.data)) throw new Error("文章内容不完整");
+          const validationError = getArticleValidationError(
+            data.data,
+            data.platforms.map((platform) => platform.name),
+          );
+          if (validationError) throw new Error(chrome.i18n.getMessage(validationError));
+        }
+        let publishData = data;
+        if (isFirefox() && data.platforms.some((platform) => platform.name.startsWith("ARTICLE_"))) {
+          const retained = await retainFirefoxMedia(data);
+          publishData = retained.data;
+          retainedUrls = retained.urls;
+        }
+        const { tabs, injections } = await createTabsForPlatforms(publishData);
         if (tabs.length === 0) {
+          for (const url of retainedUrls) URL.revokeObjectURL(url);
           // 只创建了标签页分组却没有任何可注入的平台，等同于什么都没做，必须如实报错
           sendResponse({ ok: false, error: "没有创建任何平台标签页（可能缺少注入地址）" });
           return;
@@ -130,14 +150,17 @@ const defaultMessageHandler = (request, _sender, sendResponse) => {
           platformInfo: t.platformInfo,
         }));
         addTabsManagerMessages({
-          syncData: data,
+          syncData: publishData,
+          mediaUrls: retainedUrls,
           tabs: payload.map((t) => ({ ...t, result: { status: "pending" as const, at: Date.now() } })),
         });
+        registered = true;
         // 各平台的填充结果异步写入任务记录，侧边栏据此展示成功/失败并支持重试
         collectInjectionResults(injections);
 
         sendResponse({ ok: true, tabs: payload });
       } catch (error) {
+        if (!registered) for (const url of retainedUrls) URL.revokeObjectURL(url);
         // 必须回执失败：调用方按 ok 字段判定成败，而不是像以前那样把「没有回执」当成成功
         const message = error instanceof Error ? error.message : String(error);
         logger.error("创建标签页或分组时出错:", error);

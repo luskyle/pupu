@@ -38,6 +38,7 @@ function mockBrowser(
   const group = vi.fn(async () => 1);
   const updateGroup = vi.fn(async () => ({}));
   const get = vi.fn(async () => ({ status: "complete", url: "https://example.com/edit" }));
+  const sendMessage = vi.fn(async () => ({ ok: true }));
   const listeners = new Set<(tabId: number, changeInfo: chrome.tabs.TabChangeInfo, tab: chrome.tabs.Tab) => void>();
   vi.stubGlobal("browser", options.firefox ? { runtime: { getBrowserInfo: vi.fn() } } : undefined);
   vi.stubGlobal("chrome", {
@@ -47,6 +48,7 @@ function mockBrowser(
     tabs: {
       create,
       get,
+      sendMessage,
       update: vi.fn(async () => ({})),
       ...(options.grouping === false ? {} : { group }),
       onUpdated: {
@@ -60,7 +62,7 @@ function mockBrowser(
     ...(options.grouping === false ? {} : { tabGroups: { update: updateGroup } }),
     scripting: { executeScript: execute },
   });
-  return { create, execute, get, group, listeners, updateGroup };
+  return { create, execute, get, group, listeners, sendMessage, updateGroup };
 }
 
 describe("dynamic platforms", () => {
@@ -210,18 +212,54 @@ describe("platform tab creation", () => {
     },
   );
 
-  it("preserves the outer deadline for other platforms", async () => {
+  it.each([false, true])("keeps article filling pending without a deadline (Firefox: %s)", async (firefox) => {
     vi.useFakeTimers();
-    const { execute } = mockBrowser();
+    const { execute } = mockBrowser({ firefox });
     const { injectScriptsToTabs } = await import("./common");
-    execute.mockImplementation(() => new Promise(() => {}));
-    const pending = injectScriptsToTabs([{ tab: testTab, platformInfo: { name: "DYNAMIC_X" } }], {
+    let complete: (value: Array<{ result: undefined }>) => void = () => {};
+    const injection = new Promise<Array<{ result: undefined }>>((resolve) => {
+      complete = resolve;
+    });
+    execute.mockImplementation(async (details) => (details.files ? [{ result: undefined }] : injection));
+    let finished = false;
+    const pending = injectScriptsToTabs([{ tab: testTab, platformInfo: { name: "ARTICLE_WEIXIN" } }], {
+      platforms: [],
+      isAutoPublish: false,
+      data: { title: "", digest: "", htmlContent: "", markdownContent: "", images: [], cover: null },
+    }).then((result) => {
+      finished = true;
+      return result;
+    });
+    await vi.advanceTimersByTimeAsync(360_000);
+    expect(finished).toBe(false);
+    complete([{ result: undefined }]);
+    expect((await pending)[0].status).toBe("filled");
+  });
+
+  it("keeps Rednote filling pending without a deadline", async () => {
+    vi.useFakeTimers();
+    const { sendMessage } = mockBrowser();
+    const { injectScriptsToTabs } = await import("./common");
+    let complete: (value: { ok: boolean }) => void = () => {};
+    sendMessage.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          complete = resolve;
+        }),
+    );
+    let finished = false;
+    const pending = injectScriptsToTabs([{ tab: testTab, platformInfo: { name: "DYNAMIC_REDNOTE" } }], {
       platforms: [],
       isAutoPublish: false,
       data: { title: "", content: "", images: [], videos: [] },
+    }).then((result) => {
+      finished = true;
+      return result;
     });
-    await vi.advanceTimersByTimeAsync(65_000);
-    expect((await pending)[0]).toMatchObject({ status: "unconfirmed", error: "填充超过 60 秒仍未返回" });
+    await vi.advanceTimersByTimeAsync(360_000);
+    expect(finished).toBe(false);
+    complete({ ok: true });
+    expect((await pending)[0].status).toBe("filled");
   });
 
   it("registers and injects every custom URL instead of silently creating unused tabs", async () => {

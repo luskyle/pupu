@@ -14,6 +14,7 @@ export interface TabManagerTab {
 export interface TabManagerMessage {
   syncData: SyncData;
   tabs: TabManagerTab[];
+  mediaUrls?: string[];
 }
 
 /** 失败徽标的底色（HeroUI danger） */
@@ -34,6 +35,7 @@ const handleTabRemoved = (tabId: number) => {
     const group = tabsManagerMessages[i];
     const filteredTabs = group.tabs.filter((item) => item.tab.id !== tabId);
     if (filteredTabs.length === 0) {
+      for (const url of group.mediaUrls || []) URL.revokeObjectURL(url);
       tabsManagerMessages.splice(i, 1);
     } else {
       tabsManagerMessages[i] = { ...group, tabs: filteredTabs };
@@ -110,6 +112,7 @@ export const removeTabsManagerMessage = (group: TabManagerMessage) => {
   if (idx !== -1) {
     tabsManagerMessages.splice(idx, 1);
   }
+  for (const url of group.mediaUrls || []) URL.revokeObjectURL(url);
   group.tabs.forEach((item) => {
     if (item.tab.id !== undefined) {
       chrome.tabs.remove(item.tab.id).catch(() => undefined);

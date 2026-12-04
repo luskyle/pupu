@@ -1,7 +1,7 @@
 import { AGENT_SETTINGS_KEY, parseSettings } from "~agent/decision";
 import { isFirefox } from "~utils/browser";
 import type { PublishOutcomeStatus } from "~utils/publish-result";
-import { TimeoutError, withTimeout } from "~utils/timeout";
+import { TimeoutError } from "~utils/timeout";
 import { getAccountInfoFromPlatformInfo, getAccountInfoFromPlatformInfos } from "./account";
 import { ArticleInfoMap } from "./article";
 import { DynamicInfoMap } from "./dynamic";
@@ -109,6 +109,7 @@ export interface SyncData {
   isAutoPublish: boolean;
   data: DynamicData | ArticleData | VideoData | PodcastData;
   origin?: DynamicData | ArticleData | VideoData | PodcastData; // Beta 功能，用于临时存储，发布时不需要提供该字段
+  skippedArticleImages?: string[];
 }
 
 export interface DynamicData {
@@ -143,6 +144,8 @@ export interface ArticleData {
   htmlContent: string;
   markdownContent: string;
   images?: FileData[]; // 发布时可不提供该字段
+  imageSources?: string[];
+  unavailableImageIndexes?: number[];
   tags?: string[];
   category?: string | number; // 平台分类 ID 或名称
   original?: boolean; // 原创声明
@@ -255,8 +258,6 @@ export interface InjectOutcome {
 
 /** 等待标签页加载完成的超时；超时后仍继续注入，让适配器自己报出真实错误。 */
 const TAB_LOAD_TIMEOUT_MS = 15_000;
-/** 单个平台填充的超时上限，超过即视为「待确认」。 */
-const INJECT_TIMEOUT_MS = 60_000;
 
 /**
  * 等待标签页进入 complete。
@@ -295,7 +296,7 @@ const waitForTabComplete = async (tabId: number, timeoutMs: number, expectReload
  *
  * 结果来自 executeScript 本身：注入函数 resolve 记为「已填充」（内容写入了平台页面，
  * 是否真的发布由用户或平台页面决定，所以不叫成功），reject 记为「失败」并带回原因，
- * 超时记为「待确认」；微博动态的图片任务不设填充截止。
+ * 适配器明确报告超时时记为「待确认」。填充本身不设总时限。
  */
 const injectToTab = async (
   tab: chrome.tabs.Tab,
@@ -317,15 +318,11 @@ const injectToTab = async (
     if (platform.name === "DYNAMIC_REDNOTE") {
       const stored = await chrome.storage.local.get(AGENT_SETTINGS_KEY);
       const settings = parseSettings(stored[AGENT_SETTINGS_KEY]);
-      const response = await withTimeout(
-        chrome.tabs.sendMessage(tabId, {
-          type: "PUPU_REDNOTE_FILL",
-          agentEnabled: settings.enabled,
-          data: settings.enabled ? { ...data, isAutoPublish: false } : data,
-        }),
-        settings.enabled ? 180_000 : 300_000,
-        "小红书填写超时，请先核对页面，不要直接重复填写",
-      );
+      const response = await chrome.tabs.sendMessage(tabId, {
+        type: "PUPU_REDNOTE_FILL",
+        agentEnabled: settings.enabled,
+        data: settings.enabled ? { ...data, isAutoPublish: false } : data,
+      });
       if (!response?.ok) throw new Error(response?.error || "小红书填写没有返回结果");
     } else {
       const inject = isFirefox()
@@ -333,11 +330,7 @@ const injectToTab = async (
         : chrome.scripting
             .executeScript({ target: { tabId }, func: info.injectFunction, args: [data] })
             .then(assertInjectionSucceeded);
-      if (platform.name === "DYNAMIC_WEIBO" && "images" in data.data && data.data.images.length > 0) {
-        await inject;
-      } else {
-        await withTimeout(inject, INJECT_TIMEOUT_MS, `填充超过 ${INJECT_TIMEOUT_MS / 1000} 秒仍未返回`);
-      }
+      await inject;
     }
     return { name: platform.name, tabId, status: "filled" };
   } catch (error) {

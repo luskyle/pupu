@@ -357,8 +357,8 @@
     "description": "Platform tab fill status: injection or fill errored"
   },
   "sidepanelPublishStatusUnconfirmed": {
-    "message": "Unconfirmed (fill timed out)",
-    "description": "Platform tab fill status: no result within the time limit"
+    "message": "Unconfirmed",
+    "description": "Platform tab fill status: result requires manual confirmation"
   },
   "sidepanelPublishRetry": {
     "message": "Retry",
@@ -1427,7 +1427,7 @@
     "description": "Article content card title"
   },
   "optionsArticleContentEmpty": {
-    "message": "Import a URL or Markdown file to show article content here",
+    "message": "Import an article folder to show article content here",
     "description": "Placeholder when article content is empty"
   },
   "optionsSelectPlatformTitle": {
@@ -1497,5 +1497,267 @@
   "devEnvironmentContent": {
     "message": "Dev Environment Content",
     "description": "Prefilled content in development mode only"
+  },
+  "articleThemeGroups": { "message": "Template categories" },
+  "articleThemeGroup_editorial": { "message": "Editorial" },
+  "articleThemeGroup_magazine": { "message": "Magazine" },
+  "articleThemeGroup_literary": { "message": "Literary" },
+  "articleThemeGroup_lifestyle": { "message": "Lifestyle" },
+  "articleThemeGroup_brand": { "message": "Brand" },
+  "articleThemeGroup_knowledge": { "message": "Knowledge" },
+  "articleThemeGroup_wenyan": { "message": "Classic / Tech" },
+  "articleThemeGroupHint_editorial": {
+    "message": "Reporting, opinion and analysis. Restrained decoration and clear hierarchy."
+  },
+  "articleThemeGroup_notebook": { "message": "Notebook" },
+  "articleThemeGroup_comics": { "message": "Comics" },
+  "articleThemeGroupHint_notebook": {
+    "message": "Grid, dots and ruled paper for study notes, journals and ideas. Backgrounds are independently adjustable."
+  },
+  "articleThemeGroupHint_comics": {
+    "message": "Vertical reading in original image order, without cropping. Seamless strips, framed panels and dialogue bubbles."
+  },
+  "articleThemeName_editorial_column": { "message": "Perspective · Column" },
+  "articleThemeName_editorial_letterpress": { "message": "Letterpress · Weekly" },
+  "articleThemeName_magazine_gallery": { "message": "Gallery · Visual journal" },
+  "articleThemeName_magazine_minimal": { "message": "Whitespace · Minimal" },
+  "articleThemeName_literary_poetry": { "message": "Between lines · Poetry" },
+  "articleThemeName_lifestyle_postcard": { "message": "Postmark · Postcard" },
+  "articleThemeName_brand_studio": { "message": "Slate · Studio" },
+  "articleThemeName_knowledge_flashcards": { "message": "Index · Knowledge cards" },
+  "articleThemeName_notebook_grid": { "message": "Grid · Study notes" },
+  "articleThemeName_notebook_dots": { "message": "Dots · Bullet journal" },
+  "articleThemeName_notebook_margin": { "message": "Ruled · Class notes" },
+  "articleThemeName_notebook_blueprint": { "message": "Blueprint · Engineering" },
+  "articleThemeName_notebook_cream": { "message": "Cream · Reading notes" },
+  "articleThemeName_notebook_memo": { "message": "Memo · Idea cards" },
+  "articleThemeName_comic_seamless": { "message": "Scroll · Seamless comic" },
+  "articleThemeName_comic_panel": { "message": "Black frame · Panels" },
+  "articleThemeName_comic_bubble": { "message": "Dialogue · Bubbles" },
+  "articleThemeName_comic_storyboard": { "message": "Prologue · Storyboard" },
+  "articleThemeName_comic_pastel": { "message": "Pastel · Everyday" },
+  "articleThemeName_comic_bold": { "message": "Pop · Bold theatre" },
+  "articleBackgroundTitle": { "message": "Paper background" },
+  "articleBackgroundPattern": { "message": "Pattern" },
+  "articleBackgroundColor": { "message": "Paper color" },
+  "articleBackgroundSpacing": { "message": "Pattern spacing" },
+  "articleBackgroundStrong": { "message": "Stronger pattern" },
+  "articleBackgroundReset": { "message": "Use theme recommendation" },
+  "articleBackgroundHint": {
+    "message": "Backgrounds are included in the article. Platforms may filter patterns; check your draft."
+  },
+  "articleBackground_none": { "message": "Plain / solid color" },
+  "articleBackground_grid": { "message": "Square grid" },
+  "articleBackground_dots": { "message": "Dot grid" },
+  "articleBackground_ruled": { "message": "Ruled paper" },
+  "articleBackground_engineering": { "message": "Engineering grid" },
+  "articleBackground_diagonal": { "message": "Fine diagonal" },
+  "articlePaper_white": { "message": "White" },
+  "articlePaper_ivory": { "message": "Ivory" },
+  "articlePaper_mint": { "message": "Mint" },
+  "articlePaper_blue": { "message": "Mist blue" },
+  "articlePaper_rose": { "message": "Rose" },
+  "articlePaper_lavender": { "message": "Lavender" },
+  "articleThemeComicSample": {
+    "message": "# Leave a little room for yourself\n\nA small story about pausing and starting again.\n\n![Scene one: morning]($1)\n\n> When the alarm rang, I was already thinking about my to-do list.\n\n## 01 / Take a little pause\n\n![Scene two: afternoon pause]($2)\n\n> Then I realized that slowing down does not mean falling behind.\n\nA warm cup of tea, a breeze through the window. Small moments deserve our attention too.\n\n---\n\n## 02 / Begin again\n\n![Scene three: a fresh start]($3)\n\n**Make time for yourself, then share your story.**\n\nThe complete Markdown specimen follows for checking dialogue, lists, tables and more.\n\n---",
+    "description": "Original comic specimen; $1, $2 and $3 are built-in original panels"
+  },
+  "articleThemeGroupHint_magazine": {
+    "message": "Profiles, culture and features. Display headlines and a distinct chapter rhythm."
+  },
+  "articleThemeGroupHint_literary": {
+    "message": "Essays, reviews and letters. 18px serif-first text with 1.95 line spacing."
+  },
+  "articleThemeGroupHint_lifestyle": {
+    "message": "Travel, daily life and discoveries. Natural colors, soft images and whitespace."
+  },
+  "articleThemeGroupHint_brand": {
+    "message": "Brand stories, products and teams. Consistent accents and recognizable headings."
+  },
+  "articleThemeGroupHint_knowledge": {
+    "message": "Methods, explainers and lessons. Scannable sections, emphasis and quotations."
+  },
+  "articleThemeGroupHint_wenyan": {
+    "message": "Classic Wenyan themes. 16px technical body text, 14px code and improved paragraph spacing."
+  },
+  "articleThemeReadingSpec": { "message": "16–18px body · Longform reading" },
+  "articleThemeName_original": { "message": "Essential longform" },
+  "articleThemeName_default": { "message": "Wenyan · Classic" },
+  "articleThemeName_orangeheart": { "message": "Wenyan · Orange Heart" },
+  "articleThemeName_rainbow": { "message": "Wenyan · Rainbow" },
+  "articleThemeName_lapis": { "message": "Wenyan · Lapis" },
+  "articleThemeName_pie": { "message": "Wenyan · Pie" },
+  "articleThemeName_maize": { "message": "Wenyan · Maize" },
+  "articleThemeName_purple": { "message": "Wenyan · Purple" },
+  "articleThemeName_phycat": { "message": "Wenyan · Phycat" },
+  "articleThemeName_editorial_ink": { "message": "Ink · In depth" },
+  "articleThemeName_editorial_report": { "message": "Blue · Report" },
+  "articleThemeName_editorial_brief": { "message": "Vermilion · Opinion" },
+  "articleThemeName_editorial_focus": { "message": "Wheat · Focus" },
+  "articleThemeName_magazine_cover": { "message": "Cover · Red issue" },
+  "articleThemeName_magazine_serif": { "message": "Letterpress · Column" },
+  "articleThemeName_magazine_mono": { "message": "Monochrome · Journal" },
+  "articleThemeName_magazine_arts": { "message": "Violet · Arts" },
+  "articleThemeName_literary_paper": { "message": "Paper · Essay" },
+  "articleThemeName_literary_forest": { "message": "Forest · Reading" },
+  "articleThemeName_literary_dusk": { "message": "Dusk · Poetry" },
+  "articleThemeName_literary_letter": { "message": "Letter · Notes" },
+  "articleThemeName_lifestyle_sage": { "message": "Sage · Everyday" },
+  "articleThemeName_lifestyle_tea": { "message": "Oolong · Slow living" },
+  "articleThemeName_lifestyle_travel": { "message": "Coast · Journey" },
+  "articleThemeName_lifestyle_food": { "message": "Terracotta · Local life" },
+  "articleThemeName_brand_cobalt": { "message": "Cobalt · Brand" },
+  "articleThemeName_brand_graphite": { "message": "Graphite · Launch" },
+  "articleThemeName_brand_jade": { "message": "Jade · Story" },
+  "articleThemeName_brand_rose": { "message": "Rose · Inspiration" },
+  "articleThemeName_knowledge_blue": { "message": "Blueprint · Method" },
+  "articleThemeName_knowledge_ochre": { "message": "Ochre · Explainer" },
+  "articleThemeName_knowledge_teal": { "message": "Teal · Lesson" },
+  "articleThemeName_knowledge_study": { "message": "Indigo · Study" },
+  "articleThemeEditorialSample": {
+    "message": "# Give good stories room to breathe\n\nA compelling article is not defined by the amount of decoration. It gives every paragraph the space it deserves.\n\n![Space and perspective]($1)\n\n## Begin with a moment worth noticing\n\nA small shop opens on a quiet morning. Someone pauses for tea; someone else keeps walking. **A good story helps us notice ordinary things again.**\n\nWe record observations and ask questions. In a busy day, taking a few minutes to understand a subject is a meaningful choice.\n\n> The purpose of layout is to reveal the story, not to hide it behind decoration.\n\n## Build a clear reading rhythm\n\nParagraphs create pauses, while sections connect ideas. Clear headings support scanning, comfortable body text supports reflection, and images become part of the story.\n\n1. Start with a clear point that matters to the reader.\n2. Support it with details that make it credible.\n3. Leave enough space for understanding.\n\n## Return attention to the content\n\nNot every sentence needs to be highlighted. Let the story develop naturally, so the important moments stand out when they need to.\n\nThe complete Markdown specimen follows for checking every supported element.\n\n---",
+    "description": "Original editorial specimen; $1 is a bundled illustration"
+  },
+  "articleThemeLabel": {
+    "message": "Template & background",
+    "description": "Markdown article theme selection"
+  },
+  "articleThemeOriginal": {
+    "message": "Original (no template)",
+    "description": "Keep the original Markdown rendering"
+  },
+  "articleThemeNotice": {
+    "message": "Wenyan templates are synced as inline styles. SSPAI uses Markdown and does not support templates. Other platforms may also strip styles; check before publishing.",
+    "description": "Limits of syncing article themes"
+  },
+  "articleThemeLoading": {
+    "message": "Rendering template...",
+    "description": "Article theme rendering in progress"
+  },
+  "articleThemeError": {
+    "message": "Failed to render the article template. Choose another template and try again.",
+    "description": "Article theme rendering error"
+  },
+  "articlePreviewContent": {
+    "message": "Phone article preview, scrollable",
+    "description": "Accessible label for the phone preview content"
+  },
+  "articleThemePickerTitle": {
+    "message": "Article templates & backgrounds",
+    "description": "Theme preview picker title"
+  },
+  "articleThemePickerHint": {
+    "message": "Choose a style on the left, scroll through the phone preview, then apply it.",
+    "description": "Theme preview picker guidance"
+  },
+  "articleThemeApply": {
+    "message": "Apply style"
+  },
+  "articleThemeSample": {
+    "message": "# Heading level one: a writing sample\n\nA paragraph with *emphasis*, _emphasis_, **strong text**, __strong text__, ***both*** and `inline code`. It also shows ~~strikethrough~~ (an extension).\n\n## Heading level two: links and images\n\nAn [inline link](https://example.com \"Link title\"), a [reference link][guide], and automatic links <https://example.com> and <hello@example.com>.\n\n![Inline image]($1 \"Image title\")\n\n![Reference image][sample-image]\n\n### Heading level three: quotations\n\n> A quoted paragraph.\n>\n> > A nested quote with **emphasis**.\n\n#### Heading level four: lists\n\n- Unordered item\n  - Nested item\n- Another item\n\n1. Ordered item\n2. Another item\n   1. Nested ordered item\n\nParagraphs are separated by a blank line.  \nTwo spaces create a hard break here.\nThis line has a soft break.\n\n##### Heading level five: code\n\n```js\nconst greeting = 'Hello, world';\nconsole.log(greeting);\n```\n\nIndented code block:\n\n    const count = 2;\n    count += 1;\n\n###### Heading level six: details\n\nBackslash escape: \\*not italic\\*; entities: &amp;, &#169;. Inline HTML: <kbd>Ctrl</kbd>.\n\n<div>\n<p>This is a safe HTML block example.</p>\n</div>\n\n---\n\nSetext level one\n================\n\nSetext level two\n----------------\n\n| Item | Result |\n| --- | --- |\n| Table | Extension syntax |\n| Layout | Preview |\n\n[guide]: https://example.com \"Reference link\"\n[sample-image]: $1 \"Reference image\"",
+    "description": "Markdown sample for template selection; $1 is a bundled image"
+  },
+  "articleRequired": {
+    "message": " (required)"
+  },
+  "articleTitleLabel": {
+    "message": "Article title"
+  },
+  "articleCoverRequired": {
+    "message": "WeChat requires a cover image. Please choose or upload one first."
+  },
+  "articleCoverChoose": {
+    "message": "Choose from article images"
+  },
+  "articleCoverNoImages": {
+    "message": "No usable images were found in the article. Check the image paths and try again."
+  },
+  "articleCoverItem": {
+    "message": "Article image $1"
+  },
+  "articleCoverPreviewError": {
+    "message": "Image preview failed"
+  },
+  "articleCoverLoading": {
+    "message": "Reading image..."
+  },
+  "articleCoverReadError": {
+    "message": "Could not read this image as a cover. Check its address and your connection, then try again."
+  },
+  "articleBodyRequired": {
+    "message": "Please add article content."
+  },
+  "articleFolderImport": {
+    "message": "Import article folder",
+    "description": "Select a folder containing Markdown and images"
+  },
+  "articleFolderNoMarkdown": {
+    "message": "The selected folder contains no Markdown files.",
+    "description": "Article folder has no Markdown"
+  },
+  "articleFolderChooseMarkdown": {
+    "message": "Choose a Markdown article",
+    "description": "Choose an article from a folder with multiple Markdown files"
+  },
+  "articleFolderSwitchMarkdown": {
+    "message": "Switch article",
+    "description": "Choose another article in the authorized folder"
+  },
+  "articleFolderSwitchWarning": {
+    "message": "Switching articles replaces the current edits. Copy any changes you want to keep first.",
+    "description": "Warn that current edits are not saved when switching articles"
+  },
+  "articleFolderPreviousPage": {
+    "message": "Previous"
+  },
+  "articleFolderNextPage": {
+    "message": "Next"
+  },
+  "articleFolderPage": {
+    "message": "Page $1 / $2"
+  },
+  "articleMarkdownImportError": {
+    "message": "Could not read the Markdown file. Please select it again.",
+    "description": "Markdown file read failed"
+  },
+  "articleImagesImported": {
+    "message": "$1 imported",
+    "description": "Number of selected local article images"
+  },
+  "articleImagesHint": {
+    "message": "Import an article folder to authorize Markdown and shared images together, then switch between articles in that folder. WeChat uploads article images; SSPAI cannot sync local images.",
+    "description": "Markdown image guidance"
+  },
+  "articleImageMissing": {
+    "message": "Images are missing or have unsupported paths. Select a folder containing both the article and images; change absolute local paths to relative paths:",
+    "description": "Local article images not found"
+  },
+  "articleImageLoadError": {
+    "message": "Some images could not be previewed. Check their URLs and your connection.",
+    "description": "Article image preview failed"
+  },
+  "articleImageBroken": {
+    "message": "Image unavailable"
+  },
+  "articleImageBrokenCount": {
+    "message": "$1 images could not be displayed and will be skipped when publishing. Check their addresses, your network or access permissions."
+  },
+  "articleImageRemoveHint": {
+    "message": "Only the published copy is changed; the current article and original file remain unchanged. The issue may be temporary."
+  },
+  "articleReload": {
+    "message": "Reload article"
+  },
+  "articleReloadHint": {
+    "message": "Select a folder containing the article and images. Locates the latest article automatically, or shows a list if needed. Keeps the theme and cover; replaces current edits."
+  },
+  "articleReloadMissing": {
+    "message": "No Markdown articles were found. Select a folder containing the article and images. Current content was not changed."
+  },
+  "articleImageSlow": {
+    "message": "$1 images are loading slowly, not confirmed unavailable, and will not be skipped for this reason. Wait or reload the article to check again."
+  },
+  "articleImageSkipped": {
+    "message": "$1 unavailable images were skipped in the published copy. The original article was not changed."
   }
 }

@@ -1,0 +1,8 @@
+This extension uses Wenyan Core, Copyright Wenyan contributors,
+https://github.com/caol64/wenyan-core, licensed under Apache License 2.0.
+The license is included in LICENSE.
+
+Wenyan's built-in themes include adaptations of work by evgo2017
+(Orange Heart), thezbm (Rainbow), YiNN (Lapis), kevinzhao2233 (Pie),
+BEATREE (Maize), hliu202 (Purple), and sumruler (Phycat).
+See https://github.com/caol64/wenyan for links to the original themes.

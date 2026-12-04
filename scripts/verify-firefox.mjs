@@ -146,6 +146,8 @@ const server = createServer(async (request, response) => {
       }));
     } else if (url.pathname === "/image.png") {
       response.writeHead(200, { "Content-Type": "image/png", "Access-Control-Allow-Origin": "*" }).end(image);
+    } else if (url.pathname === "/missing-image.png") {
+      response.writeHead(404, { "Content-Type": "text/plain", "Access-Control-Allow-Origin": "*" }).end("not found");
     } else if (url.pathname === "/upload" && state) {
       const chunks = [];
       for await (const chunk of request) chunks.push(chunk);
@@ -315,12 +317,14 @@ try {
     `), "live WeChat login", 900_000);
     console.log("WEIXIN_LOGIN_VERIFIED");
     await click(extensionContext, `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('下一步：编辑发布'))`);
-    await until(() => evaluate(extensionContext, `return !!document.querySelector('[data-publish-type="article"] input[accept*=".md"]');`), "article editor");
+    await until(() => evaluate(extensionContext, `return !!document.querySelector('[data-publish-type="article"] [data-article-source-folder]');`), "article editor");
     await evaluate(extensionContext, `
       const root=document.querySelector('[data-publish-type="article"]');
       const md=new DataTransfer();
-      md.items.add(new File([${JSON.stringify(`# pupu Firefox 自动化测试草稿（可删除）\n\n这是一篇自动化测试草稿，不会公开发表。\n\n![测试图片](${fixtureURL}/image.png)`)}], 'test.md', {type:'text/markdown'}));
-      const input=root.querySelector('input[accept*=".md"]');
+      const article=new File([${JSON.stringify(`# pupu Firefox 自动化测试草稿（可删除）\n\n这是一篇自动化测试草稿，不会公开发表。\n\n![测试图片](${fixtureURL}/image.png)`)}], 'test.md', {type:'text/markdown'});
+      Object.defineProperty(article, 'webkitRelativePath', {value:'article/test.md'});
+      md.items.add(article);
+      const input=root.querySelector('[data-article-source-folder]');
       input.files=md.files;input.dispatchEvent(new Event('change',{bubbles:true}));
       const bytes=Uint8Array.from(atob(${JSON.stringify(image.toString("base64"))}),ch=>ch.charCodeAt(0));
       const cover=new DataTransfer();cover.items.add(new File([bytes],'cover.png',{type:'image/png'}));
@@ -398,26 +402,461 @@ try {
     await click(extensionContext, `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('重新检查登录状态'))`);
     await until(() => evaluate(extensionContext, `return [...document.querySelectorAll('button')].some(b=>b.textContent.includes('下一步：编辑发布')&&!b.disabled);`), "WeChat authenticated login");
     await click(extensionContext, `[...document.querySelectorAll('button')].find(b=>b.textContent.includes('下一步：编辑发布'))`);
-    await until(() => evaluate(extensionContext, `return !!document.querySelector('[data-publish-type="article"] input[accept*=".md"]');`), "article editor");
+    await until(() => evaluate(extensionContext, `return !!document.querySelector('[data-publish-type="article"] [data-article-source-folder]');`), "article editor");
     await evaluate(extensionContext, `
       await chrome.storage.local.set({pupu_extra_config:JSON.stringify({
         ARTICLE_WEIXIN:{customInjectUrls:[${JSON.stringify(`${fixtureURL}/weixin-editor`)}]}
       })});
       const root=document.querySelector('[data-publish-type="article"]');
       const md=new DataTransfer();
-      md.items.add(new File([${JSON.stringify(`# Firefox WeChat test\n\nFixture body.\n\n![fixture](${fixtureURL}/image.png)`)}], 'test.md', {type:'text/markdown'}));
-      const mdInput=root.querySelector('input[accept*=".md"]');
-      mdInput.files=md.files;mdInput.dispatchEvent(new Event('change',{bubbles:true}));
-      const bytes=Uint8Array.from(atob(${JSON.stringify(image.toString("base64"))}),ch=>ch.charCodeAt(0));
-      const cover=new DataTransfer();cover.items.add(new File([bytes],'cover.png',{type:'image/png'}));
-      const coverInput=root.querySelector('input[accept="image/*"]');
-      coverInput.files=cover.files;coverInput.dispatchEvent(new Event('change',{bubbles:true}));
+      const article=new File([${JSON.stringify(`# Firefox WeChat test\n\nFixture body.\n\n![remote](${fixtureURL}/image.png)\n\nBetween images.\n\n![local](image/%E5%A2%A8%E6%B0%B4%E5%B1%8F%E9%98%85%E8%AF%BB%E5%99%A8/local.png)\n\n![expired](${fixtureURL}/missing-image.png)`)}], 'test.md', {type:'text/markdown'});
+      Object.defineProperty(article, 'webkitRelativePath', {value:'article/test.md'});
+      md.items.add(article);
+      const input=root.querySelector('[data-article-source-folder]');
+      input.files=md.files;input.dispatchEvent(new Event('change',{bubbles:true}));
       return true;
     `);
     await until(() => evaluate(extensionContext, `return document.querySelector('[data-publish-type="article"] .md-preview')?.textContent.includes('Fixture body.');`), "article preview");
+    assert.equal(await evaluate(extensionContext, `return document.querySelectorAll('[data-publish-type="article"] input[type="file"]').length;`), 2, "only folder and cover inputs remain");
+    await click(extensionContext, buttonByMessage("optionsSyncArticle"));
+    await until(() => evaluate(extensionContext, `
+      return [...document.querySelectorAll('[role="dialog"]')].some(dialog => dialog.textContent.includes(chrome.i18n.getMessage('articleCoverRequired')));
+    `), "missing cover blocks syncing");
+    assert.equal(await evaluate(extensionContext, `return !!(await chrome.storage.local.get("pendingPublishData")).pendingPublishData;`), false);
+    await click(extensionContext, buttonByMessage("optionsOk"));
+    const invalidArticle = await evaluate(extensionContext, `
+      return await chrome.runtime.sendMessage({action:'PUPU_EXTENSION_PUBLISH_NOW',data:{
+        platforms:[{name:'ARTICLE_WEIXIN'}],isAutoPublish:false,
+        data:{title:'no cover',digest:'',htmlContent:'<p>body</p>',markdownContent:'body',cover:null}
+      }});
+    `);
+    assert.equal(invalidArticle.ok, false);
+    assert.equal(invalidArticle.error, await evaluate(extensionContext, `return chrome.i18n.getMessage('articleCoverRequired');`));
+    const emptyBody = await evaluate(extensionContext, `
+      return await chrome.runtime.sendMessage({action:'PUPU_EXTENSION_PUBLISH_NOW',data:{
+        platforms:[{name:'ARTICLE_WEIXIN'}],isAutoPublish:false,
+        data:{title:'empty body',digest:'',htmlContent:'<p> </p>',markdownContent:'',cover:{name:'cover',url:'blob:cover'}}
+      }});
+    `);
+    assert.equal(emptyBody.ok, false);
+    assert.equal(emptyBody.error, await evaluate(extensionContext, `return chrome.i18n.getMessage('articleBodyRequired');`));
+    assert.equal(weixinFixture.uploads.length, 0);
+    await evaluate(extensionContext, `
+      const bytes=Uint8Array.from(atob(${JSON.stringify(image.toString("base64"))}),ch=>ch.charCodeAt(0));
+      const cover=new DataTransfer();cover.items.add(new File([bytes],'cover.png',{type:'image/png'}));
+      const input=document.querySelector('[data-publish-type="article"] input[accept="image/*"]');
+      input.files=cover.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+      return true;
+    `);
+    await until(() => evaluate(extensionContext, `
+      return document.querySelector('[data-publish-type="article"] [role="alert"]')?.textContent.includes('image/墨水屏阅读器/local.png');
+    `), "missing local image warning");
+    await until(() => evaluate(extensionContext, `
+      const img = document.querySelector('[data-publish-type="article"] [data-article-preview] img[alt="remote"]');
+      return img?.complete && img.naturalWidth > 0;
+    `), "remote image preview");
+    assert.equal(await evaluate(extensionContext, `
+      return document.querySelector('[data-publish-type="article"]').textContent.includes(chrome.i18n.getMessage('articleImageLoadError'));
+    `), false, "missing local files must not be reported as a network error");
+    await until(() => evaluate(extensionContext, `
+      const root=document.querySelector('[data-publish-type="article"]');
+      return root.querySelectorAll('[data-article-broken-image]').length === 2 &&
+        root.querySelector('[data-article-broken-image="1"]')?.textContent.includes('local') &&
+        root.querySelector('[data-article-broken-image="2"]')?.textContent.includes('expired');
+    `), "missing local and remote images marked in their preview positions");
+    await click(extensionContext, buttonByMessage("optionsSyncArticle"));
+    const unavailable = await until(() => evaluate(extensionContext, `
+      return (await chrome.storage.local.get("pendingPublishData")).pendingPublishData;
+    `), "article with unavailable images can proceed");
+    assert.deepEqual(unavailable.data.data.unavailableImageIndexes, [1, 2]);
+    assert.ok(unavailable.data.data.markdownContent.includes("![local]("));
+    assert.ok(unavailable.data.data.markdownContent.includes("![expired]("));
+    await evaluate(extensionContext, `await chrome.storage.local.remove("pendingPublishData"); return true;`);
+    assert.equal(await evaluate(extensionContext, `
+      const root=document.querySelector('[data-publish-type="article"]');
+      return root.textContent.includes(chrome.i18n.getMessage('articleThemeNotice')) ||
+        root.textContent.includes(chrome.i18n.getMessage('articleImagesHint'));
+    `), false, "verbose template and image notices are removed");
+    await evaluate(extensionContext, `
+      const input=document.querySelector('[data-publish-type="article"] [data-article-source-folder]');
+      window.originalFolderClick=input.click;
+      input.click=()=>{window.reloadPickerOpened=true;};
+      return true;
+    `);
+    await click(extensionContext, `document.querySelector('[data-article-reload]')`);
+    assert.equal(await evaluate(extensionContext, `return window.reloadPickerOpened;`), true, "reload requests fresh folder permission");
+    await evaluate(extensionContext, `
+      const input=document.querySelector('[data-publish-type="article"] [data-article-source-folder]');
+      input.click=window.originalFolderClick;
+      const folder=new DataTransfer();
+      const current=new File(['# Updated from disk\\n\\nReloaded article without broken images.'], 'test.md', {type:'text/markdown'});
+      const other=new File(['# Unrelated'], 'other.md', {type:'text/markdown'});
+      Object.defineProperty(current,'webkitRelativePath',{value:'workspace/article/test.md'});
+      Object.defineProperty(other,'webkitRelativePath',{value:'workspace/article/other.md'});
+      folder.items.add(other);folder.items.add(current);
+      input.files=folder.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+      return true;
+    `);
+    await until(() => evaluate(extensionContext, `
+      const root=document.querySelector('[data-publish-type="article"]');
+      return root.querySelector('[data-article-preview]')?.textContent.includes('Reloaded article without broken images.') &&
+        !root.querySelector('[data-article-broken-image]') && !document.querySelector('[data-article-choice]');
+    `), "reload from a parent folder reads changed content, clears stale failures and selects the current article automatically");
+    await evaluate(extensionContext, `
+      document.querySelector('[data-publish-type="article"] [data-article-source-folder]').click=()=>{};
+      return true;
+    `);
+    await click(extensionContext, `document.querySelector('[data-article-reload]')`);
+    await evaluate(extensionContext, `
+      const input=document.querySelector('[data-publish-type="article"] [data-article-source-folder]');
+      input.click=window.originalFolderClick;
+      const folder=new DataTransfer();
+      for (const dir of ['one','two']) {
+        const file=new File(['# '+dir], 'test.md', {type:'text/markdown'});
+        Object.defineProperty(file,'webkitRelativePath',{value:'workspace/'+dir+'/test.md'});
+        folder.items.add(file);
+      }
+      input.files=folder.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+      return true;
+    `);
+    await until(() => evaluate(extensionContext, `return document.querySelectorAll('[data-article-choice]').length === 2;`), "ambiguous reload offers articles instead of rejecting the folder");
+    assert.equal(await evaluate(extensionContext, `
+      return document.querySelector('[data-publish-type="article"] [data-article-preview]')?.textContent.includes('Reloaded article without broken images.');
+    `), true, "ambiguous reload preserves the current content until a choice is made");
+    await click(extensionContext, `[...document.querySelectorAll('[data-article-choice]')].find(el=>el.textContent.includes('workspace/two/test.md'))`);
+    await until(() => evaluate(extensionContext, `return document.querySelector('[data-publish-type="article"] [data-article-preview]')?.textContent.includes('two');`), "explicit choice resolves ambiguous reload");
+    await evaluate(extensionContext, `
+      const empty = new DataTransfer();
+      empty.items.add(new File(['no markdown'], 'notes.txt', {type:'text/plain'}));
+      const input = document.querySelector('[data-publish-type="article"] [data-article-source-folder]');
+      input.files = empty.files;
+      input.dispatchEvent(new Event('change', {bubbles:true}));
+      return true;
+    `);
+    await until(() => evaluate(extensionContext, `
+      return [...document.querySelectorAll('[role="dialog"]')].some(dialog => dialog.textContent.includes(chrome.i18n.getMessage('articleFolderNoMarkdown')));
+    `), "folder without Markdown warning");
+    await click(extensionContext, buttonByMessage("optionsOk"));
+    await evaluate(extensionContext, `
+      const bytes=Uint8Array.from(atob(${JSON.stringify(image.toString("base64"))}),ch=>ch.charCodeAt(0));
+      const images = new DataTransfer();
+      const correct = new File([bytes], 'local.png', {type:'image/png'});
+      const other = new File([bytes, 'other'], 'local.png', {type:'image/png'});
+      Object.defineProperty(correct, 'webkitRelativePath', {value:'article/image/墨水屏阅读器/local.png'});
+      Object.defineProperty(other, 'webkitRelativePath', {value:'article/other/local.png'});
+      images.items.add(other);
+      images.items.add(correct);
+      const first = new File([${JSON.stringify(`# Firefox WeChat test\n\nFixture body.\n\n## Styled heading\n\n> Styled quote\n\n- Styled list\n\n\`\`\`js\nconst value = 42;\n\`\`\`\n\n![remote](${fixtureURL}/image.png)\n\nBetween images.\n\n![local](../image/%E5%A2%A8%E6%B0%B4%E5%B1%8F%E9%98%85%E8%AF%BB%E5%99%A8/local.png)`)}], 'test.md', {type:'text/markdown'});
+      const second = new File(['# Other article\\n\\n![shared](../image/墨水屏阅读器/local.png)'], 'other.md', {type:'text/markdown'});
+      Object.defineProperty(first, 'webkitRelativePath', {value:'article/posts/test.md'});
+      Object.defineProperty(second, 'webkitRelativePath', {value:'article/posts/other.md'});
+      for (let i=0;i<30;i++) {
+        const filler=new File(['# Filler'], 'filler'+i+'.md', {type:'text/markdown'});
+        Object.defineProperty(filler,'webkitRelativePath',{value:'article/posts/filler'+i+'.md'});
+        images.items.add(filler);
+      }
+      images.items.add(second);
+      images.items.add(first);
+      const input = document.querySelector('[data-publish-type="article"] [data-article-source-folder]');
+      if (!input.webkitdirectory) throw new Error('Firefox directory picker is unavailable');
+      input.files = images.files;
+      input.dispatchEvent(new Event('change', {bubbles:true}));
+      return true;
+    `);
+    await until(() => evaluate(extensionContext, `return document.querySelectorAll('[data-article-choice]').length === 15;`), "first Markdown page");
+    await click(extensionContext, buttonByMessage("articleFolderNextPage"));
+    await until(() => evaluate(extensionContext, `return document.querySelectorAll('[data-article-choice]').length === 15 && document.querySelector('[data-article-choice]')?.textContent.includes('filler15.md');`), "second Markdown page");
+    await click(extensionContext, `[...document.querySelectorAll('[data-article-choice]')].find(b=>b.textContent.includes('filler29.md'))`);
+    await until(() => evaluate(extensionContext, `return document.querySelector('[data-publish-type="article"] .md-preview')?.textContent.includes('Filler');`), "article near end of page selected");
+    await click(extensionContext, buttonByMessage("articleFolderSwitchMarkdown"));
+    await until(() => evaluate(extensionContext, `return document.querySelector('[data-article-choice][aria-current="true"]')?.textContent.includes('filler29.md');`), "switch returns to second page");
+    assert.equal(await evaluate(extensionContext, `const el=document.querySelector('[data-article-choice][aria-current="true"]');const box=el.closest('.overflow-y-auto').getBoundingClientRect();const rect=el.getBoundingClientRect();return rect.top>=box.top && rect.bottom<=box.bottom;`), true, "current article is scrolled into view");
+    await click(extensionContext, buttonByMessage("articleFolderNextPage"));
+    await until(() => evaluate(extensionContext, `return document.querySelectorAll('[data-article-choice]').length === 2;`), "last Markdown page");
+    await click(extensionContext, `[...document.querySelectorAll('[role="dialog"] button')].find(b=>b.textContent.includes('article/posts/other.md'))`);
+    await until(() => evaluate(extensionContext, `
+      const img = document.querySelector('[data-publish-type="article"] [data-article-preview] img[alt="shared"]');
+      return img?.complete && img.naturalWidth > 0;
+    `), "shared image in second article");
+    await click(extensionContext, buttonByMessage("articleFolderSwitchMarkdown"));
+    await until(() => evaluate(extensionContext, `return document.querySelector('[data-article-choice][aria-current="true"]')?.textContent.includes('article/posts/other.md') && document.querySelectorAll('[data-article-choice]').length === 2;`), "switch opens current article page");
+    assert.equal(await evaluate(extensionContext, `const el=document.querySelector('[data-article-choice][aria-current="true"]');const box=el.closest('.overflow-y-auto').getBoundingClientRect();const rect=el.getBoundingClientRect();return rect.top>=box.top && rect.bottom<=box.bottom;`), true, "current article is visible");
+    await click(extensionContext, `[...document.querySelectorAll('[role="dialog"] button')].find(b=>b.textContent.includes('article/posts/test.md'))`);
+    await until(() => evaluate(extensionContext, `
+      const imgs = [...document.querySelectorAll('[data-publish-type="article"] [data-article-preview] img')];
+      return imgs.length === 2 && imgs.every(img => img.complete && img.naturalWidth > 0) &&
+        imgs[1].getAttribute('src').startsWith('blob:');
+    `), "remote and local image previews");
+    const standaloneFormatting = await evaluate(extensionContext, `
+      const source=document.querySelector('[data-publish-type="article"] [data-article-preview]');
+      const frame=document.createElement('iframe');
+      frame.style.cssText='position:fixed;left:-10000px;top:0;width:393px;height:852px';
+      const loaded=new Promise(resolve=>frame.onload=resolve);
+      frame.src='about:blank';document.body.append(frame);await loaded;
+      try {
+        frame.contentDocument.body.innerHTML=source.innerHTML;
+        const properties=['fontSize','fontWeight','lineHeight','color','backgroundColor'];
+        return ['h1','h2','blockquote','ul','pre','code'].map(selector=>{
+          const before=getComputedStyle(source.querySelector(selector));
+          const after=frame.contentWindow.getComputedStyle(frame.contentDocument.querySelector(selector));
+          return {selector,before:properties.map(key=>before[key]),after:properties.map(key=>after[key])};
+        });
+      } finally {frame.remove();}
+    `);
+    for (const {selector,before,after} of standaloneFormatting) {
+      for (let index=0;index<before.length;index++) {
+        if (/px$/.test(before[index]) && /px$/.test(after[index])) {
+          assert.ok(Math.abs(Number.parseFloat(after[index])-Number.parseFloat(before[index]))<0.05,
+            `${selector} original sizing must work without plugin CSS: ${before[index]} vs ${after[index]}`);
+        } else {
+          assert.equal(after[index],before[index],`${selector} original formatting must work without plugin CSS`);
+        }
+      }
+    }
+    const previousCover = await evaluate(extensionContext, `return document.querySelector('[data-article-cover] img').src;`);
+    await click(extensionContext, buttonByMessage("articleCoverChoose"));
+    await until(() => evaluate(extensionContext, `return document.querySelectorAll('[data-article-cover-choice]').length === 2;`), "article cover choices");
+    const originalLocal = await evaluate(extensionContext, `return document.querySelector('[data-article-cover-choice="1"] img').src;`);
+    await evaluate(extensionContext, `
+      window.testOriginalFetch=window.fetch;
+      window.fetch=(input,init)=>String(input)===${JSON.stringify(`${fixtureURL}/image.png`)}
+        ? Promise.reject(new Error('fixture image unavailable')) : window.testOriginalFetch(input,init);
+      return true;
+    `);
+    await click(extensionContext, `document.querySelector('[data-article-cover-choice="0"]')`);
+    await until(() => evaluate(extensionContext, `
+      return [...document.querySelectorAll('[role="dialog"] [role="alert"]')].some(el=>el.textContent.includes(chrome.i18n.getMessage('articleCoverReadError')));
+    `), "unreadable cover reports an error");
+    assert.equal(await evaluate(extensionContext, `return document.querySelector('[data-article-cover] img').src;`), previousCover, "failed selection preserves the cover");
+    await evaluate(extensionContext, `window.fetch=window.testOriginalFetch; delete window.testOriginalFetch; return true;`);
+    await click(extensionContext, `document.querySelector('[data-article-cover-choice="0"]')`);
+    await until(() => evaluate(extensionContext, `const img=document.querySelector('[data-article-cover] img');return img && img.src!==${JSON.stringify(previousCover)} && img.complete && img.naturalWidth>0;`), "remote article image selected as cover");
+    const remoteCover = await evaluate(extensionContext, `return document.querySelector('[data-article-cover] img').src;`);
+    await click(extensionContext, buttonByMessage("articleCoverChoose"));
+    await until(() => evaluate(extensionContext, `return document.querySelectorAll('[data-article-cover-choice]').length === 2;`), "article cover choices reopened");
+    await click(extensionContext, `document.querySelector('[data-article-cover-choice="1"]')`);
+    await until(() => evaluate(extensionContext, `const img=document.querySelector('[data-article-cover] img');return img && img.src!==${JSON.stringify(remoteCover)} && img.src!==${JSON.stringify(originalLocal)} && img.complete && img.naturalWidth>0;`), "local article image copied as cover");
+    await click(extensionContext, `document.querySelector('[data-publish-type="article"] [data-article-theme]')`);
+    await until(() => evaluate(extensionContext, `
+      return document.querySelectorAll('[data-theme-choice]').length === 9 &&
+        !!document.querySelector('[data-theme-sample="original"] [data-article-preview]');
+    `), "theme list and phone preview");
+    const layout = await evaluate(extensionContext, `
+      const dialog=document.querySelector('[data-theme-sample]').closest('[role="dialog"]');
+      const list=dialog.querySelector('.article-theme-list').getBoundingClientRect();
+      const phone=dialog.querySelector('.article-phone').getBoundingClientRect();
+      const body=dialog.querySelector('.article-theme-picker').closest('.overflow-y-auto').getBoundingClientRect();
+      return {phoneCount:dialog.querySelectorAll('.article-phone').length, listRight:list.right, phoneLeft:phone.left,
+        phoneTop:phone.top, phoneBottom:phone.bottom, bodyTop:body.top, bodyBottom:body.bottom};
+    `);
+    assert.equal(layout.phoneCount, 1, "theme picker must have exactly one phone");
+    assert.ok(layout.listRight <= layout.phoneLeft, "theme names must be left of the phone");
+    assert.ok(layout.phoneTop >= layout.bodyTop && layout.phoneBottom <= layout.bodyBottom, "entire phone must fit in the dialog");
+    const themeWindow = await evaluate(extensionContext, `return await chrome.windows.getCurrent();`);
+    await evaluate(extensionContext, `await chrome.windows.update(${themeWindow.id}, {width:390,height:844}); return true;`);
+    await until(() => evaluate(extensionContext, `
+      const stage=document.querySelector('[data-theme-sample] .article-phone-stage');
+      const phone=stage?.querySelector('.article-phone');
+      return window.innerWidth <= 500 && phone && phone.getBoundingClientRect().width <= stage.getBoundingClientRect().width - 15;
+    `), "theme phone fits narrow layout");
+    await evaluate(extensionContext, `await chrome.windows.update(${themeWindow.id}, {width:${themeWindow.width},height:${themeWindow.height}}); return true;`);
+    await until(() => evaluate(extensionContext, `return window.innerWidth > 500;`), "restore theme picker window");
+    for (const theme of ["default", "orangeheart", "rainbow", "lapis", "pie", "maize", "purple", "phycat"]) {
+      await click(extensionContext, `document.querySelector('[data-theme-choice="${theme}"]')`);
+      await until(() => evaluate(extensionContext, `
+        return document.querySelector('[data-theme-choice="${theme}"]')?.getAttribute('aria-pressed')==='true' &&
+          !!document.querySelector('[data-theme-sample="${theme}"] [data-article-preview] p');
+      `), `${theme} phone preview`);
+      const color = await evaluate(extensionContext, `
+        const paragraph = document.querySelector('[data-theme-sample="${theme}"] [data-article-preview] p');
+        return getComputedStyle(paragraph).color;
+      `);
+      const channels = color.match(/\d+/g).slice(0, 3).map(Number);
+      const luminance = channels.map(value => {
+        const c = value / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      }).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+      assert.ok(1.05 / (luminance + 0.05) >= 4.5, `${theme} body text contrast: ${color}`);
+    }
+    await click(extensionContext, `document.querySelector('[data-theme-choice="orangeheart"]')`);
+    await until(() => evaluate(extensionContext, `
+      const image = document.querySelector('[data-theme-sample="orangeheart"] img');
+      return document.querySelector('[data-theme-choice="orangeheart"]')?.getAttribute('aria-pressed')==='true' &&
+        image?.complete && image.naturalWidth > 0;
+    `), "template sample image");
+    const sample = await evaluate(extensionContext, `
+      const sample = document.querySelector('[data-theme-sample="orangeheart"]');
+      const images = [...sample.querySelectorAll('img')];
+      return {headings:[1,2,3,4,5,6].every(n=>!!sample.querySelector('h'+n)), quote:!!sample.querySelector('blockquote'),
+        list:!!sample.querySelector('ul') && !!sample.querySelector('ol'), code:!!sample.querySelector('pre code'),
+        table:!!sample.querySelector('table'), imagesLoaded:images.length === 3 && images.every(image=>image.complete && image.naturalWidth > 0)};
+    `);
+    assert.ok(sample.headings && sample.quote && sample.list && sample.code && sample.table && sample.imagesLoaded, JSON.stringify(sample));
+    const publisherGroups = {
+      editorial: ["editorial-ink","editorial-report","editorial-brief","editorial-focus","editorial-column","editorial-letterpress"],
+      magazine: ["magazine-cover","magazine-serif","magazine-mono","magazine-arts","magazine-gallery","magazine-minimal"],
+      literary: ["literary-paper","literary-forest","literary-dusk","literary-letter","literary-poetry"],
+      lifestyle: ["lifestyle-sage","lifestyle-tea","lifestyle-travel","lifestyle-food","lifestyle-postcard"],
+      brand: ["brand-cobalt","brand-graphite","brand-jade","brand-rose","brand-studio"],
+      knowledge: ["knowledge-blue","knowledge-ochre","knowledge-teal","knowledge-study","knowledge-flashcards"],
+      notebook: ["notebook-grid","notebook-dots","notebook-margin","notebook-blueprint","notebook-cream","notebook-memo"],
+      comics: ["comic-seamless","comic-panel","comic-bubble","comic-storyboard","comic-pastel","comic-bold"],
+    };
+    assert.equal(await evaluate(extensionContext, `return document.querySelectorAll('[data-theme-group]').length;`), 9);
+    for (const [group, themes] of Object.entries(publisherGroups)) {
+      await click(extensionContext, `document.querySelector('[data-theme-group="${group}"]')`);
+      await until(() => evaluate(extensionContext, `return document.querySelectorAll('[data-theme-choice]').length === ${themes.length};`), `${group} category`);
+      for (const theme of themes) {
+        await click(extensionContext, `document.querySelector('[data-theme-choice="${theme}"]')`);
+        await until(() => evaluate(extensionContext, `
+          const sample=document.querySelector('[data-theme-sample="${theme}"] [data-article-preview]');
+          return !!sample?.querySelector('h2[style]') && !${buttonByMessage("articleThemeApply")}.disabled;
+        `), `${theme} editorial preview`);
+        const typography = await evaluate(extensionContext, `
+          const root=document.querySelector('[data-theme-sample="${theme}"] [data-article-preview]');
+          const style=getComputedStyle(root.querySelector('p'));
+          return {size:parseFloat(style.fontSize),lineHeight:parseFloat(style.lineHeight),count:root.querySelectorAll('h2').length};
+        `);
+        assert.ok(typography.size>=16 && typography.size<=18.05, `${theme}: ${JSON.stringify(typography)}`);
+        assert.ok(typography.lineHeight/typography.size>=1.8);
+        assert.ok(typography.count>=3);
+      }
+    }
+    await click(extensionContext, `document.querySelector('[data-theme-choice="comic-bubble"]')`);
+    await until(() => evaluate(extensionContext, `
+      const sample=document.querySelector('[data-theme-sample="comic-bubble"]');
+      const images=[...sample.querySelectorAll('img')];
+      return images.length===5 && images.every(image=>image.complete && image.naturalWidth>0);
+    `), "original comic specimen panels are visible");
+    await until(() => evaluate(extensionContext, `return getComputedStyle(document.querySelector('[data-theme-choice="comic-bubble"]')).backgroundColor==='rgb(0, 111, 238)';`), "comic selection transition complete");
+    const comicScreenshot = await command("browsingContext.captureScreenshot", {context:extensionContext});
+    await writeFile(resolve(output, "article-comic-gallery.png"), Buffer.from(comicScreenshot.data,"base64"));
+    await click(extensionContext, `document.querySelector('[data-theme-group="notebook"]')`);
+    await until(() => evaluate(extensionContext, `
+      return document.querySelector('[data-theme-sample="notebook-grid"] [data-article-preview]')?.firstElementChild?.style.backgroundImage.includes('linear-gradient');
+    `), "recommended notebook grid");
+    for (const [field,value] of [["pattern","dots"],["color","ivory"],["spacing","32"]]) {
+      await evaluate(extensionContext, `
+        const select=document.querySelector('[data-article-background-${field}]');
+        select.value=${JSON.stringify(value)};
+        select.dispatchEvent(new Event('change',{bubbles:true}));
+        return true;
+      `);
+    }
+    await until(() => evaluate(extensionContext, `
+      const style=document.querySelector('[data-theme-sample="notebook-grid"] [data-article-preview]')?.firstElementChild?.style;
+      return style?.backgroundImage.includes('radial-gradient') && style.backgroundSize==='32px 32px' && style.backgroundColor==='rgb(251, 247, 237)';
+    `), "custom dots, paper color and spacing");
+    await click(extensionContext, `document.querySelector('.article-paper-strength input')`);
+    await until(() => evaluate(extensionContext, `
+      return document.querySelector('[data-theme-sample="notebook-grid"] [data-article-preview]')?.firstElementChild?.style.backgroundImage.includes('0.18');
+    `), "stronger dot pattern");
+    await evaluate(extensionContext, `document.querySelector('.article-paper-controls').scrollIntoView({block:'nearest'}); return true;`);
+    assert.equal(await evaluate(extensionContext, `const list=document.querySelector('.article-theme-list'); return list.scrollWidth<=list.clientWidth;`), true, "background controls must wrap without horizontal scrolling");
+    const paperScreenshot = await command("browsingContext.captureScreenshot", {context:extensionContext});
+    await writeFile(resolve(output, "article-paper-gallery.png"), Buffer.from(paperScreenshot.data,"base64"));
+    await click(extensionContext, `document.querySelector('[data-theme-group="magazine"]')`);
+    await click(extensionContext, `document.querySelector('[data-theme-choice="magazine-cover"]')`);
+    await until(() => evaluate(extensionContext, `return !!document.querySelector('[data-theme-sample="magazine-cover"] h2 span');`), "numbered magazine preview");
+    assert.equal(await evaluate(extensionContext, `return document.querySelector('[data-theme-sample="magazine-cover"] [data-article-preview]').firstElementChild.style.backgroundImage.includes('radial-gradient');`), true, "custom background survives theme changes");
+    await click(extensionContext, `document.querySelector('[data-article-background-reset]')`);
+    await until(() => evaluate(extensionContext, `
+      return document.querySelector('[data-article-background-pattern]').value==='none' &&
+        !document.querySelector('[data-theme-sample="magazine-cover"] [data-article-preview]')?.firstElementChild?.style.backgroundImage &&
+        !${buttonByMessage("articleThemeApply")}.disabled;
+    `), "reset follows the current theme recommendation");
+    await until(() => evaluate(extensionContext, `return getComputedStyle(document.querySelector('[data-theme-group="magazine"]')).backgroundColor === 'rgb(219, 234, 254)';`), "selected category transition complete");
+    const galleryScreenshot = await command("browsingContext.captureScreenshot", { context: extensionContext });
+    await writeFile(resolve(output, "article-theme-gallery.png"), Buffer.from(galleryScreenshot.data, "base64"));
+    await evaluate(extensionContext, `
+      document.querySelector('[data-theme-group="magazine"]').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));
+      return true;
+    `);
+    await until(() => evaluate(extensionContext, `return document.activeElement?.dataset.themeGroup === 'notebook' && document.querySelector('[data-theme-group="notebook"]').getAttribute('aria-selected') === 'true';`), "vertical tabs support keyboard navigation");
+    const galleryWindow = await evaluate(extensionContext, `return await chrome.windows.getCurrent();`);
+    await evaluate(extensionContext, `await chrome.windows.update(${galleryWindow.id},{width:520,height:900}); return true;`);
+    await until(() => evaluate(extensionContext, `return window.innerWidth<=640;`), "Firefox window reaches the narrow layout");
+    await until(() => evaluate(extensionContext, `
+      const dialog=document.querySelector('[role="dialog"]');
+      const phone=dialog?.querySelector('.article-phone')?.getBoundingClientRect();
+      const stage=dialog?.querySelector('.article-phone-stage')?.getBoundingClientRect();
+      const footer=dialog?.lastElementChild?.getBoundingClientRect();
+      return phone && stage && footer && dialog.scrollWidth<=dialog.clientWidth &&
+        phone.width<=stage.width-15 && phone.bottom<=footer.top;
+    `), "narrow theme dialog keeps the phone above its footer without horizontal overflow");
+    await evaluate(extensionContext, `await chrome.windows.update(${galleryWindow.id},{width:${galleryWindow.width},height:${galleryWindow.height}}); return true;`);
+    await click(extensionContext, buttonByMessage("optionsCancel"));
+    assert.equal(await evaluate(extensionContext, `return document.querySelector('[data-publish-type="article"] [data-article-theme]').textContent.includes(chrome.i18n.getMessage('articleThemeName_original'));`), true, "cancel must not apply the preview");
+    assert.equal(await evaluate(extensionContext, `return !!document.querySelector('[data-publish-type="article"] [data-article-preview]').firstElementChild.style.backgroundImage;`), false, "cancel must not apply the background");
+    await click(extensionContext, `document.querySelector('[data-publish-type="article"] [data-article-theme]')`);
+    await until(() => evaluate(extensionContext, `return !!document.querySelector('[data-theme-choice="orangeheart"]');`), "theme picker reopened");
+    await click(extensionContext, `document.querySelector('[data-theme-group="comics"]')`);
+    await click(extensionContext, `document.querySelector('[data-theme-choice="comic-panel"]')`);
+    await evaluate(extensionContext, `
+      const select=document.querySelector('[data-article-background-pattern]');
+      select.value='grid'; select.dispatchEvent(new Event('change',{bubbles:true})); return true;
+    `);
+    await until(() => evaluate(extensionContext, `
+      return document.querySelector('[data-theme-sample="comic-panel"] [data-article-preview]')?.firstElementChild?.style.backgroundImage.includes('linear-gradient') &&
+        !${buttonByMessage("articleThemeApply")}.disabled;
+    `), "chosen theme ready to apply");
+    await click(extensionContext, buttonByMessage("articleThemeApply"));
+    await click(extensionContext, `document.querySelector('[data-publish-type="article"] [data-article-theme]')`);
+    await until(() => evaluate(extensionContext, `
+      return document.querySelector('[data-theme-group="comics"]')?.getAttribute('aria-selected')==='true' &&
+        document.querySelector('[data-theme-choice="comic-panel"]')?.getAttribute('aria-pressed')==='true' &&
+        document.querySelector('[data-article-background-pattern]').value==='grid';
+    `), "reopening the picker locates the selected category and theme");
+    await click(extensionContext, buttonByMessage("optionsCancel"));
+    const preview = await until(() => evaluate(extensionContext, `
+      const preview = document.querySelector('[data-publish-type="article"] [data-article-preview]');
+      if (!preview?.querySelector('h1[style]')) return null;
+      const copy=preview.cloneNode(true);
+      for (const img of copy.querySelectorAll('[data-article-image-index]')) {
+        img.removeAttribute('data-article-image-index');
+        img.removeAttribute('loading');
+      }
+      return copy.innerHTML;
+    `), "themed article preview");
+    const phone = await evaluate(extensionContext, `
+      const root = document.querySelector('[data-publish-type="article"]');
+      const content = root.querySelector('[data-article-preview]');
+      const screen = root.querySelector('.article-phone-screen');
+      const paragraph = content.querySelector('p');
+      return {color:getComputedStyle(paragraph).color, background:getComputedStyle(screen).backgroundColor,
+        width:getComputedStyle(screen).width, height:getComputedStyle(screen).height};
+    `);
+    assert.equal(phone.color, "rgb(71, 85, 105)", "dark mode must keep the editorial lead readable on a white screen");
+    assert.equal(phone.background, "rgb(255, 255, 255)");
+    assert.ok(Math.abs(Number.parseFloat(phone.width) - 393) < 0.1);
+    assert.ok(Math.abs(Number.parseFloat(phone.height) - 852) < 0.1);
+    await evaluate(extensionContext, `
+      document.querySelector('.article-phone-stage').style.width = '180px';
+      return true;
+    `);
+    await until(() => evaluate(extensionContext, `
+      const stage = document.querySelector('.article-phone-stage').getBoundingClientRect();
+      const phone = document.querySelector('.article-phone').getBoundingClientRect();
+      return phone.width <= stage.width - 15;
+    `), "phone fits narrow containers");
+    const narrowPhoneWidth = await evaluate(extensionContext, `
+      return document.querySelector('.article-phone').getBoundingClientRect().width;
+    `);
+    await evaluate(extensionContext, `document.querySelector('.article-phone-stage').style.width = ''; return true;`);
+    await until(() => evaluate(extensionContext, `
+      const stage = document.querySelector('.article-phone-stage').getBoundingClientRect();
+      const phone = document.querySelector('.article-phone').getBoundingClientRect();
+      return phone.width > ${narrowPhoneWidth} && phone.width <= stage.width - 15;
+    `), "phone resizes after container expansion");
+    await evaluate(extensionContext, `document.querySelector('.article-phone').scrollIntoView({block:'center'}); return true;`);
+    const phoneScreenshot = await command("browsingContext.captureScreenshot", { context: extensionContext });
+    await writeFile(resolve(output, "article-phone-preview.png"), Buffer.from(phoneScreenshot.data, "base64"));
     await click(extensionContext, buttonByMessage("optionsSyncArticle"));
     const pending = await until(() => evaluate(extensionContext, `return (await chrome.storage.local.get("pendingPublishData")).pendingPublishData;`), "article publish data");
     assert.equal(pending.data.data.title, "Firefox WeChat test");
+    assert.equal(pending.data.data.htmlContent, preview, "preview and published HTML must match");
+    assert.ok(pending.data.data.markdownContent.includes("Fixture body."));
+    assert.equal(pending.data.data.images.length, 1, "unreferenced folder images must not be sent");
     assert.ok(pending.data.data.cover.url.startsWith(`blob:${origin}/`));
     await evaluate(extensionContext, `await chrome.tabs.create({url:chrome.runtime.getURL("sidepanel.html")}); return true;`);
     panelContext = (await until(async () => {
@@ -425,20 +864,48 @@ try {
       return tree.contexts.find((context) => context.url === `${origin}/sidepanel.html`);
     }, "article confirmation")).context;
     await until(() => evaluate(panelContext, `return !!${buttonByMessage("optionsPublishConfirm")} && !${buttonByMessage("optionsPublishConfirm")}.disabled;`), "article confirmation ready");
+    const broken = structuredClone(pending);
+    const missingURL = `${fixtureURL}/missing-image.png`;
+    broken.data.data.htmlContent += `<p><img src="${missingURL}" alt="expired"></p>`;
+    broken.data.data.markdownContent += `\n\n![expired](${missingURL})`;
+    broken.data.data.imageSources.push(missingURL);
+    await evaluate(extensionContext, `await chrome.storage.local.set({pendingPublishData:${JSON.stringify(broken)}}); return true;`);
     await click(panelContext, buttonByMessage("optionsPublishConfirm"));
     const groups = await until(async () => {
       const tasks = await evaluate(extensionContext, `return await chrome.runtime.sendMessage({type:"PUPU_EXTENSION_TABS_MANAGER_REQUEST_TABS"});`);
       return tasks?.some(group=>group.tabs.some(item=>item.result?.status && item.result.status!=='pending')) && tasks;
     }, "WeChat draft result", 65_000);
     assert.equal(groups[0].tabs[0].result.status, "filled", JSON.stringify(groups[0].tabs[0].result));
-    assert.equal(weixinFixture.uploads.length, 2);
+    assert.equal(weixinFixture.uploads.length, 3);
     assert.ok(weixinFixture.uploads.every(upload=>upload.hash===imageHash));
     assert.equal(weixinFixture.crops.length, 1);
     assert.equal(weixinFixture.crops[0].count, "3");
     assert.equal(weixinFixture.drafts.length, 1);
     assert.equal(weixinFixture.drafts[0].title, "Firefox WeChat test");
     assert.ok(weixinFixture.drafts[0].content.includes("Fixture body."));
+    assert.match(weixinFixture.drafts[0].content, /<h1[^>]*style=/);
+    assert.ok(weixinFixture.drafts[0].content.includes("linear-gradient("), "paper grid must survive in the WeChat HTML request");
+    assert.ok(weixinFixture.drafts[0].content.includes("box-shadow:"), "comic panel frames must survive in the WeChat HTML request");
+    const styleTransfer = await evaluate(extensionContext, `
+      const before=new DOMParser().parseFromString(${JSON.stringify(preview)},'text/html');
+      const after=new DOMParser().parseFromString(${JSON.stringify(weixinFixture.drafts[0].content)},'text/html');
+      const selectors=['h1','h2','blockquote','ul','li','pre','code'];
+      return selectors.map(selector=>{
+        const source=before.querySelector(selector);
+        const target=after.querySelector(selector);
+        return {selector,source:source?.getAttribute('style'),target:target?.getAttribute('style')};
+      });
+    `);
+    for (const {selector, source, target} of styleTransfer) {
+      if (selector !== "li") assert.ok(source, `${selector} must have inline preview formatting`);
+      assert.equal(target, source, `${selector} formatting must survive in the WeChat HTML request`);
+    }
     assert.ok(weixinFixture.drafts[0].content.includes(`${fixtureURL}/image.png`));
+    assert.ok(!weixinFixture.drafts[0].content.includes("missing-image.png"), "expired image is skipped in the draft");
+    await until(() => evaluate(panelContext, `
+      return document.body.textContent.includes('missing-image.png') && document.body.textContent.includes('HTTP 404');
+    `), "skipped image is reported after publishing");
+    assert.match(weixinFixture.drafts[0].content, /alt="remote"[\s\S]*Between images\.[\s\S]*alt="local"/);
     assert.equal(weixinFixture.drafts[0].cover, `${fixtureURL}/image.png`);
     weixinUploadFailure = true;
     const failed = await evaluate(extensionContext, `
@@ -462,6 +929,32 @@ try {
     assert.equal(expired.ok, false);
     assert.ok(expired.error.includes("登录已失效"));
     assert.equal(weixinFixture.drafts.length, 1);
+    weixinAuthenticated = true;
+    weixinUploadFailure = false;
+    const restored = await evaluate(extensionContext, `return await chrome.runtime.sendMessage({action:'PUPU_PUBLISH_WORKFLOW',operation:'configure'});`);
+    assert.equal(restored.workflow.configured, true);
+    const retryTabId = groups[0].tabs[0].tab.id;
+    const editorBlobs = [...new Set(JSON.stringify(pending.data).match(/blob:moz-extension:\/\/[a-f\d-]+\/[a-f\d-]+/gi) || [])];
+    assert.ok(editorBlobs.length, "the fixture must exercise editor media");
+    await evaluate(extensionContext, `
+      for (const url of ${JSON.stringify(editorBlobs)}) URL.revokeObjectURL(url);
+      return true;
+    `);
+    const retry = await evaluate(extensionContext, `
+      return await chrome.runtime.sendMessage({type:'PUPU_EXTENSION_REQUEST_PUBLISH_RELOAD',data:{tabId:${retryTabId}}});
+    `);
+    assert.equal(retry.ok, true, `retry after source media expires: ${JSON.stringify(retry)}`);
+    assert.equal(weixinFixture.drafts.length, 2, "retry must recreate a complete draft after source media expires");
+    assert.equal(weixinFixture.drafts[1].title, "Firefox WeChat test");
+    assert.ok(weixinFixture.uploads.slice(-3).every(upload=>upload.hash===imageHash));
+    assert.ok(groups[0].mediaUrls.length > 0 && groups[0].mediaUrls.every(url=>!editorBlobs.includes(url)));
+    await evaluate(extensionContext, `
+      await chrome.runtime.sendMessage({type:'PUPU_EXTENSION_TABS_MANAGER_REMOVE_TASK',data:{tabId:${retryTabId}}});
+      return true;
+    `);
+    assert.equal(await evaluate(extensionContext, `
+      try { await fetch(${JSON.stringify(groups[0].mediaUrls[0])}); return true; } catch { return false; }
+    `), false, "retained media is released when the task is removed");
     check("WeChat Firefox login, editor, cover and body uploads, crop, draft, upload failure and expired-session gate");
     report.success = true;
   } else {
