@@ -127,7 +127,7 @@ pnpm desktop:smoke     # 不需要模型的 Chromium/IPC 冒烟
 pnpm desktop:verify    # 真实本地 Qwen3 + 模拟发布
 pnpm desktop:package</code></pre>
           <h3>发布流程</h3>
-          <p>CI 保留扩展和桌面的回归检查。当前 Release 仅构建和校验 Firefox 扩展，发布 Firefox ZIP 与 SHA256SUMS，不打包桌面及 Chrome 产物；发布成功后再部署 Pages。Pages 静态版本读取已发布 Release，而非尚未发布的标签。</p>
+          <p>CI 检查扩展类型、全部单元测试、双浏览器构建和包校验，不再运行桌面应用 UI 冒烟。当前 Release 仅构建和校验 Firefox 扩展，发布 Firefox ZIP 与 SHA256SUMS，不打包桌面及 Chrome 产物；发布成功后再部署 Pages。Pages 静态版本读取已发布 Release，而非尚未发布的标签。</p>
 
           <h2 id="usage">使用</h2>
           <h3>扩展发布的三个步骤</h3>

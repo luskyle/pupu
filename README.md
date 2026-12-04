@@ -265,7 +265,7 @@ node scripts/configure-desktop-runtime.mjs /absolute/path/to/ollama /absolute/pa
 
 当前发行流程仅生成 Firefox 扩展 ZIP 和 `SHA256SUMS`，不再随新版本发布桌面及 Chromium 产物；
 检查、测试和 Firefox 包校验通过后才创建 Release，发布完成后触发 Pages 部署。
-CI 不下载模型，额外运行单窗口多平台工作台冒烟；真实 Qwen3 验收仍用 `desktop:verify`。
+扩展 CI 保留全部单元测试、扩展类型检查、双浏览器构建和包校验，不再运行桌面应用 UI 冒烟；原桌面测试命令仍保留供单独开发使用。
 Pages 的静态版本取自已发布 Release。
 
 ### 开发
